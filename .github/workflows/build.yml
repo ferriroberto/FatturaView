@@ -64,7 +64,8 @@ jobs:
   # ---------------------------------------------------------------------------
   build-windows:
     name: Build Windows x64
-    runs-on: windows-latest
+    # Versione fissa: windows-latest non include più la libreria ATL (atlbase.h) per il toolset v143
+    runs-on: windows-2022
 
     steps:
       - name: Checkout repository
