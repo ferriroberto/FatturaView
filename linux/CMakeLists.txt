@@ -1,89 +1,30 @@
 cmake_minimum_required(VERSION 3.20)
-project(FatturaView VERSION 1.0.0 LANGUAGES CXX)
+project(FatturaView VERSION 1.3.6 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
 
-# ---------------------------------------------------------------------------
-# Dipendenze Qt6
-# ---------------------------------------------------------------------------
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets WebEngineWidgets PrintSupport)
-
-# ---------------------------------------------------------------------------
-# Dipendenze sistema — usiamo pkg-config per avere variabili uniformi *_INCLUDE_DIRS
-# ---------------------------------------------------------------------------
+find_package(Qt6 6.2 REQUIRED COMPONENTS Core Widgets Network PrintSupport WebEngineWidgets)
+find_package(OpenSSL REQUIRED)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(LIBXML2  REQUIRED libxml-2.0)
-pkg_check_modules(LIBXSLT  REQUIRED libxslt)
-pkg_check_modules(LIBZIP   REQUIRED libzip)
+pkg_check_modules(XML REQUIRED IMPORTED_TARGET libxml-2.0 libxslt libzip)
 
-# ---------------------------------------------------------------------------
-# Sorgenti
-# ---------------------------------------------------------------------------
-set(SOURCES
-    src/main.cpp
-    src/MainWindow.cpp
-    src/FatturaParser.cpp
-    src/PdfSigner.cpp
-)
-
-set(HEADERS
-    src/MainWindow.h
-    src/FatturaParser.h
-    src/PdfSigner.h
-)
-
-add_executable(fatturaview ${SOURCES} ${HEADERS})
-
-target_include_directories(fatturaview PRIVATE
-    src/
-    ${LIBXML2_INCLUDE_DIRS}
-    ${LIBXSLT_INCLUDE_DIRS}
-    ${LIBZIP_INCLUDE_DIRS}
-)
-
+add_executable(fatturaview
+    src/main.cpp src/MainWindow.cpp src/MainWindow.h src/WebSicuro.h
+    src/FatturaParser.cpp src/FatturaParser.h resources.qrc)
+target_compile_definitions(fatturaview PRIVATE FATTURAVIEW_VERSION="${PROJECT_VERSION}")
+target_compile_options(fatturaview PRIVATE -Wall -Wextra)
 target_link_libraries(fatturaview PRIVATE
-    Qt6::Core
-    Qt6::Widgets
-    Qt6::WebEngineWidgets
-    Qt6::PrintSupport
-    ${LIBXML2_LIBRARIES}
-    ${LIBXSLT_LIBRARIES}
-    ${LIBZIP_LIBRARIES}
-)
+    Qt6::Widgets Qt6::Network Qt6::PrintSupport Qt6::WebEngineWidgets OpenSSL::Crypto PkgConfig::XML)
 
-target_compile_options(fatturaview PRIVATE
-    ${LIBXML2_CFLAGS_OTHER}
-    ${LIBXSLT_CFLAGS_OTHER}
-)
-
-# ---------------------------------------------------------------------------
-# Installazione
-# ---------------------------------------------------------------------------
 include(GNUInstallDirs)
-
 install(TARGETS fatturaview DESTINATION ${CMAKE_INSTALL_BINDIR})
-
-install(DIRECTORY ${CMAKE_SOURCE_DIR}/../Resources/
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/fatturaview/Resources)
-
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/fatturaview.desktop
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-
-# ---------------------------------------------------------------------------
-# .desktop file per il menu di sistema (generato a configure-time)
-# ---------------------------------------------------------------------------
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fatturaview.desktop
-"[Desktop Entry]
-Type=Application
-Name=FatturaView
-GenericName=Visualizzatore Fatture Elettroniche
-Comment=Lettore di FatturaPA XML con fogli di stile
-Exec=fatturaview %f
-Icon=fatturaview
-Categories=Office;Finance;
-MimeType=application/xml;application/zip;
-Terminal=false
-")
+install(DIRECTORY ../Resources DESTINATION ${CMAKE_INSTALL_DATADIR}/fatturaview FILES_MATCHING PATTERN "*.xsl")
+install(FILES ../LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/fatturaview)
+install(FILES packaging/fatturaview.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES packaging/fatturaview.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)

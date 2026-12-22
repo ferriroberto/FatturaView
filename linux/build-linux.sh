@@ -46,13 +46,14 @@ pkg-config --exists Qt6Widgets   2>/dev/null && echo "  OK: Qt6 Widgets"        
 pkg-config --exists libxml-2.0   2>/dev/null && echo "  OK: libxml2"              || { echo "  MANCANTE: libxml2  — apt install libxml2-dev";    MISSING=1; }
 pkg-config --exists libxslt      2>/dev/null && echo "  OK: libxslt"              || { echo "  MANCANTE: libxslt  — apt install libxslt1-dev";   MISSING=1; }
 pkg-config --exists libzip       2>/dev/null && echo "  OK: libzip"               || { echo "  MANCANTE: libzip   — apt install libzip-dev";     MISSING=1; }
+pkg-config --exists libcrypto    2>/dev/null && echo "  OK: OpenSSL"              || { echo "  MANCANTE: OpenSSL  — apt install libssl-dev";     MISSING=1; }
 
 if [ "$MISSING" -eq 1 ]; then
     echo ""
     echo "Installa le dipendenze mancanti e riprova."
     echo "Comando completo (Ubuntu/Debian):"
     echo "  sudo apt install cmake ninja-build qt6-base-dev qt6-webengine-dev \\"
-    echo "       libxml2-dev libxslt1-dev libzip-dev"
+    echo "       libxml2-dev libxslt1-dev libzip-dev libssl-dev"
     exit 1
 fi
 

@@ -1,90 +1,38 @@
-# FatturaView — Linux (Qt6)
+# FatturaView per Linux
 
-Versione Linux di **FatturaView** scritta con **Qt 6 + CMake**.  
-Porta completa dell'applicazione Windows (Win32/COM/MSXML) usando solo librerie open source.
+Versione Linux di FatturaView, scritta in C++20 con Qt 6. Stesse funzioni della versione Windows:
 
----
+- apre file `.xml`, `.p7m` (DER, PEM, Base64, firma multipla), archivi `.zip` anche annidati e cartelle intere; accetta il trascinamento
+- elenco con ricerca, ordinamento e caselle di spunta
+- fogli di stile Ministero e Assosoftware, più fogli personalizzati; foglio dedicato per le fatture semplificate
+- anteprima e salvataggio degli allegati
+- stampa massiva, un PDF unico oppure un PDF per fattura
 
-## Dipendenze
+La firma dei `.p7m` non viene verificata: il file viene solo letto.
 
-| Libreria | Sostituisce | Pacchetto Ubuntu/Debian |
+## Installazione
+
+| Distribuzione | File | Comando |
 |---|---|---|
-| **Qt6 Widgets** | Win32 API (finestra, toolbar, listbox) | `qt6-base-dev` |
-| **Qt6 WebEngineWidgets** | COM `IWebBrowser2` (IE) | `qt6-webengine-dev` |
-| **Qt6 PrintSupport** | Win32 Print API | incluso in `qt6-base-dev` |
-| **libxml2** | MSXML `DOMDocument60` | `libxml2-dev` |
-| **libxslt** | MSXML `transformNode` | `libxslt1-dev` |
-| **libzip** | Shell32 ZIP extraction | `libzip-dev` |
+| Ubuntu 22.04+, Debian 12+, Mint 21+ | `.deb` | `sudo apt install ./fatturaview_*_amd64.deb` |
+| Fedora 36+ | `.rpm` | `sudo dnf install ./fatturaview-*.x86_64.rpm` |
+| openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./fatturaview-*.x86_64.rpm` |
+| Tutte, senza installare | `.AppImage` | `chmod +x FatturaView-*.AppImage`, poi doppio clic |
 
-### Installazione dipendenze (Ubuntu 22.04+)
+Requisiti: PC a 64 bit (x86_64), glibc 2.35 o successiva.
 
-```bash
-sudo apt install cmake ninja-build \
-     qt6-base-dev qt6-webengine-dev \
-     libxml2-dev libxslt1-dev libzip-dev
-```
+Da terminale: `fatturaview file.xml cartella/` oppure `fatturaview --pdf uscita.pdf cartella/`.
 
----
-
-## Build
+## Compilazione
 
 ```bash
-# Clona e vai nella cartella Linux
-cd FatturaView/linux
-
-# Build automatica (script)
-chmod +x build-linux.sh
-./build-linux.sh
-
-# Oppure manuale
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-cmake --build . --parallel
+sudo apt install cmake ninja-build g++ pkg-config qt6-base-dev qt6-webengine-dev \
+     libxml2-dev libxslt1-dev libzip-dev libssl-dev
+./build-linux.sh            # oppure: ./build-linux.sh --install  (in ~/.local)
 ```
 
-### Installazione in ~/.local
+## Pacchetti
 
-```bash
-./build-linux.sh --install
-# Eseguibile disponibile in ~/.local/bin/fatturaview
-```
-
----
-
-## Struttura
-
-```
-linux/
-├── CMakeLists.txt          ← build system
-├── build-linux.sh          ← script build automatica
-├── README.md
-└── src/
-    ├── main.cpp            ← QApplication entry point
-    ├── MainWindow.h/.cpp   ← QMainWindow (porta Win32 WndProc)
-    ├── FatturaParser.h/.cpp← libxml2+libxslt+libzip (porta MSXML/COM)
-    └── PdfSigner.h/.cpp    ← config cross-platform (porta Shell+Registry)
-```
-
----
-
-## Funzionalità portate
-
-| Feature Windows | Equivalente Linux |
-|---|---|
-| Win32 ListBox owner-draw | `QListWidget` con stile CSS Qt |
-| `IWebBrowser2` (IE engine) | `QWebEngineView` (Chromium) |
-| MSXML `DOMDocument60` | `libxml2` + `xmlXPathEvalExpression` |
-| MSXML `transformNode` | `libxslt` + `xsltApplyStylesheet` |
-| Shell32 ZIP extraction | `libzip` |
-| Registry `HKCU\Software\...` | `QSettings` (`~/.config/FatturaView/`) |
-| `SHGetFolderPathW(APPDATA)` | `QStandardPaths::AppConfigLocation` |
-| `SHGetFolderPathW(TEMP)` | `QStandardPaths::TempLocation` |
-| Firma PDF (PowerShell+iTextSharp) | `pyhanko` (`pip3 install pyhanko`) |
-
----
-
-## Note runtime
-
-- Il foglio di stile preferito viene salvato in `~/.config/FatturaView/FatturaView.conf`
-- La configurazione firma PDF è in `~/.config/FatturaView/pdfsign.cfg`
-- I file temporanei estratti finiscono in `/tmp/FatturaView/`
+`packaging/crea-pacchetti.sh` produce AppImage, `.deb` e `.rpm` con Qt incluso. Va eseguito su
+Ubuntu 22.04, come fa il workflow GitHub: compilando su un sistema più recente i pacchetti non
+partirebbero sulle distribuzioni meno aggiornate. La versione si cambia in `CMakeLists.txt`.

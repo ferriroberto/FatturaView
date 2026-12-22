@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=FatturaView
+GenericName=Visualizzatore di fatture elettroniche
+Comment=Legge e stampa le fatture elettroniche XML e P7M con i loro allegati
+Exec=fatturaview %F
+Icon=fatturaview
+Categories=Office;Finance;Viewer;
+MimeType=application/xml;text/xml;application/pkcs7-mime;application/x-pkcs7-mime;application/zip;
+Keywords=fattura;fatturapa;xml;p7m;sdi;
+StartupWMClass=fatturaview
+Terminal=false
