@@ -1,86 +1,106 @@
 #pragma once
 #include <QMainWindow>
-#include <QListWidget>
-#include <QWebEngineView>
-#include <QPushButton>
-#include <QLabel>
-#include <QSplitter>
-#include <QVBoxLayout>
-#include <QSettings>
+#include <QTemporaryDir>
+#include <memory>
 
 #include "FatturaParser.h"
-#include "PdfSigner.h"
 
-// ---------------------------------------------------------------------------
-// MainWindow — porta Qt6 della finestra Win32 principale
-// Layout:  QToolBar | QSplitter(QListWidget + QWebEngineView) | nav bar | QStatusBar
-// ---------------------------------------------------------------------------
+class QAction;
+class QComboBox;
+class QHBoxLayout;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QListWidgetItem;
+class QPrinter;
+class QPushButton;
+class QScrollArea;
+class QSplitter;
+class QWebEngineView;
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
-
 public:
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
 
-private slots:
-    void onOpenFile();
-    void onFatturaSelectionChanged();
-    void onApplyStylesheetMinistero();
-    void onApplyStylesheetAsso();
-    void onSelectStylesheet();
-    void onPrevFattura();
-    void onNextFattura();
-    void onZoomIn();
-    void onZoomOut();
-    void onPrintToPdf();
-    void onAbout();
-    void onPdfSignConfig();
-    void onContextMenu(const QPoint& pos);
+    void apriPercorsi(const QStringList& percorsi);
+    // Esporta tutte le fatture caricate in un PDF e poi chiama "fine" (uso da riga di comando)
+    void esportaTutto(const QString& pdf, const std::function<void(bool)>& fine);
+
+protected:
+    void closeEvent(QCloseEvent* e) override;
+    void dragEnterEvent(QDragEnterEvent* e) override;
+    void dropEvent(QDropEvent* e) override;
 
 private:
-    // Setup UI
-    void setupMenuBar();
-    void setupToolBar();
-    void setupCentralWidget();
-    void setupNavBar(QWidget* parent, QVBoxLayout* layout);
-    void setupStatusBar();
+    void creaAzioni();
+    void creaCentro();
+    void creaBarraStato();
 
-    // Logica
-    void loadWelcomePage();
-    void loadFattureList();
-    void applyStylesheetToIndex(int fatturaIndex, const QString& xsltPath);
-    void applyStylesheetMultiple(const QList<int>& indices, const QString& xsltPath);
-    void updateNavButtons();
-    QString getResourcesPath() const;
-    QString findStylesheet(const QString& keyword) const;
-    QList<int> getSelectedFatturaIndices() const;
-    void saveStylesheetPreference(const QString& path);
-    QString loadStylesheetPreference() const;
+    void apriFile();
+    void apriCartella();
+    void riempiElenco(bool nuove);
+    void filtraElenco();
+    void mostraCorrente();
+    void aggiornaAllegati();
+    void aggiornaStato();
+    void sposta(int passo);
+    void impostaZoom(int percento);
+    void impostaFoglio(const QString& chiave);
+    void scegliFoglio();
+    void spuntaTutte(bool si);
+    void menuElenco(const QPoint& pos);
 
-    // Rendering lista con stile Windows 11
-    void populateListWidget();
-    void styleListItem(QListWidgetItem* item, bool isHeader) const;
+    void stampa();
+    void salvaPdfUnico();
+    void salvaPdfSeparati();
+    void creaPdf(const QString& html, const QString& file, std::function<void(bool)> fine);
+    void pdfSuccessivo(const QList<int>& indici, int pos, const QString& cartella);
 
-    // Widget
-    QSplitter*      m_splitter    = nullptr;
-    QListWidget*    m_listWidget  = nullptr;
-    QWebEngineView* m_webView     = nullptr;
-    QPushButton*    m_btnPrev     = nullptr;
-    QPushButton*    m_btnNext     = nullptr;
-    QPushButton*    m_btnZoomIn   = nullptr;
-    QPushButton*    m_btnZoomOut  = nullptr;
-    QLabel*         m_labelZoom   = nullptr;
+    void anteprimaAllegato(const Allegato& a);
+    void salvaAllegato(const Allegato& a);
+    void salvaAllegati();
+    void apriAllegato(const Allegato& a);
 
-    // Dati
-    FatturaParser*           m_parser           = nullptr;
-    std::vector<FatturaInfo> m_fattureInfo;
-    std::vector<int>         m_listToFatturaIdx; // -1 = intestazione, -2 = separatore
-    QString                  m_extractPath;
-    QString                  m_lastXsltPath;
-    QStringList              m_multipleHtmlFiles;
-    int                      m_currentHtmlIndex = -1;
-    int                      m_zoomLevel        = 100;
+    void controllaAggiornamenti();
+    void informazioni();
+    void licenza();
 
-    static constexpr int LEFT_PANEL_WIDTH = 550;
+    int        indiceCorrente() const;
+    QList<int> indiciScelti() const;      // spuntate, altrimenti selezionate
+    QString    htmlFattura(int indice, QString* errore = nullptr);
+    QString    htmlScelte(const QList<int>& indici);
+    QString    percorsoFoglio(const QString& chiave) const;
+    QString    cartellaRisorse() const;
+    QString    scriviTemp(const QString& nome, const QByteArray& dati);
+    QString    scriviAllegato(const Allegato& a);
+    QString    cartellaRicordata(const QString& chiave) const;
+    void       ricordaCartella(const QString& chiave, const QString& percorso);
+
+    QTemporaryDir                  m_temp;
+    std::unique_ptr<FatturaParser> m_parser;
+    QList<FatturaInfo>             m_fatture;
+    QList<Allegato>                m_allegati;
+    QString                        m_foglio;      // "asso", "ministero" o percorso di un XSL
+    int                            m_zoom = 100;
+    int                            m_contaAllegati = 0;
+    bool                           m_occupato = false;
+
+    QSplitter*      m_splitter = nullptr;
+    QLineEdit*      m_cerca = nullptr;
+    QComboBox*      m_ordina = nullptr;
+    QListWidget*    m_elenco = nullptr;
+    QLabel*         m_riepilogo = nullptr;
+    QWebEngineView* m_vista = nullptr;
+    QWebEngineView* m_vistaStampa = nullptr;  // fuori schermo, per PDF e stampante
+    QScrollArea*    m_barraAllegati = nullptr;
+    QHBoxLayout*    m_bottoniAllegati = nullptr;
+    QPushButton*    m_prec = nullptr;
+    QPushButton*    m_succ = nullptr;
+    QPushButton*    m_btnZoom = nullptr;
+    QAction*        m_azMinistero = nullptr;
+    QAction*        m_azAsso = nullptr;
+    QList<QAction*> m_azFatture;   // attive solo con fatture caricate
 };

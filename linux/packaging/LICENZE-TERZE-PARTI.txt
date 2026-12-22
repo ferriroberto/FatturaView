@@ -1,0 +1,13 @@
+FatturaView è distribuito con licenza MIT (vedi LICENSE).
+I pacchetti Linux includono queste librerie, non modificate e collegate dinamicamente
+(si possono sostituire nella cartella lib):
+
+Qt 6 e Qt WebEngine   LGPL v3        https://code.qt.io    (WebEngine include Chromium, BSD e altre)
+libxml2, libxslt      MIT            https://gitlab.gnome.org/GNOME
+libzip                BSD 3 clausole https://libzip.org
+OpenSSL 3             Apache 2.0     https://www.openssl.org
+NSS, NSPR             MPL 2.0        https://firefox-source-docs.mozilla.org/security/nss
+ICU                   Unicode        https://icu.unicode.org
+XCB, xkbcommon e librerie X11        MIT
+
+Testo della LGPL v3: https://www.gnu.org/licenses/lgpl-3.0.html

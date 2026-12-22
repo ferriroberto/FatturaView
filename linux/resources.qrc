@@ -1,0 +1,8 @@
+<RCC><qresource prefix="/">
+<file>resources/welcome.html</file>
+<file alias="icona.png">packaging/fatturaview.png</file>
+<file alias="apri.svg">resources/apri.svg</file><file alias="cartella.svg">resources/cartella.svg</file>
+<file alias="ministero.svg">resources/ministero.svg</file><file alias="asso.svg">resources/asso.svg</file>
+<file alias="stampa.svg">resources/stampa.svg</file><file alias="pdf.svg">resources/pdf.svg</file>
+<file alias="allegato.svg">resources/allegato.svg</file>
+</qresource></RCC>

@@ -1,85 +1,69 @@
 #pragma once
-#include <string>
-#include <vector>
-#include <filesystem>
+#include <QByteArray>
+#include <QHash>
+#include <QList>
+#include <QString>
+#include <functional>
 
-// ---------------------------------------------------------------------------
-// Struttura dati fattura — identica alla versione Windows ma con std::string
-// (UTF-8 invece di UTF-16 wstring)
-// ---------------------------------------------------------------------------
+// Dati riassuntivi di una fattura, mostrati nell'elenco
 struct FatturaInfo
 {
-    std::string filePath;
-    std::string cedenteDenominazione;
-    std::string cessionarioDenominazione;
-    std::string numero;
-    std::string data;
-    std::string importoTotale;
-    std::string tipoDocumento;
-
-    std::string GetDisplayText() const
-    {
-        if (numero.empty() && data.empty() && cessionarioDenominazione.empty())
-            return std::filesystem::path(filePath).filename().string();
-
-        std::string text = "  ";
-        if (!numero.empty())
-            text += "N. " + numero;
-        if (!data.empty())
-        {
-            if (!numero.empty()) text += " del ";
-            text += data;
-        }
-        if (!cessionarioDenominazione.empty())
-        {
-            if (!numero.empty() || !data.empty()) text += " | ";
-            text += cessionarioDenominazione;
-        }
-        if (!importoTotale.empty())
-            text += " | \u20AC " + importoTotale;
-        return text;
-    }
+    QString xmlPath;        // XML leggibile (per i .p7m è la copia decodificata)
+    QString originalName;   // nome del file di partenza
+    QString cedente;
+    QString cessionario;
+    QString numero;
+    QString data;           // ISO aaaa-mm-gg
+    QString tipoDocumento;
+    QString divisa;
+    double  importo = 0;
+    bool    haImporto = false;
+    bool    semplificata = false;
+    int     documenti = 1;  // numero di FatturaElettronicaBody (lotti)
+    int     allegati = 0;
 };
 
-// ---------------------------------------------------------------------------
-// FatturaParser — sostituisce FatturaElettronicaParser (Windows/MSXML)
-// Backend: libxml2 + libxslt + libzip
-// ---------------------------------------------------------------------------
+struct Allegato
+{
+    QString    nome;
+    QString    descrizione;
+    QByteArray dati;
+};
+
+struct EsitoCaricamento
+{
+    QList<FatturaInfo> fatture;
+    QStringList        errori;     // file che dovevano essere fatture ma non si leggono
+    int                ignorati = 0; // XML validi ma non fatture (metadati, notifiche SdI)
+};
+
+// Lettura di FatturaPA: ZIP (libzip), P7M (OpenSSL), XML (libxml2), XSLT (libxslt)
 class FatturaParser
 {
 public:
-    FatturaParser();
+    explicit FatturaParser(const QString& tempDir);
     ~FatturaParser();
+    FatturaParser(const FatturaParser&) = delete;
+    FatturaParser& operator=(const FatturaParser&) = delete;
 
-    // Estrae un archivio ZIP nella cartella indicata
-    bool ExtractZipFile(const std::string& zipPath, const std::string& extractPath);
+    // Carica file e cartelle. "avanzamento" restituisce false per interrompere.
+    EsitoCaricamento carica(const QStringList& percorsi,
+                            const std::function<bool(int, int)>& avanzamento = {});
 
-    // Carica un file XML in memoria
-    bool LoadXmlFile(const std::string& xmlPath);
+    QString         trasforma(const QString& xmlPath, const QString& xsltPath, QString* errore = nullptr);
+    QList<Allegato> allegati(const QString& xmlPath) const;
 
-    // Applica una trasformazione XSLT al documento caricato e restituisce l'HTML
-    bool ApplyXsltTransform(const std::string& xsltPath, std::string& htmlOutput);
-
-    // Restituisce tutti i file .xml in una cartella (ricorsivo)
-    std::vector<std::string> GetXmlFilesFromFolder(const std::string& folderPath);
-
-    // Estrae le informazioni principali da un file XML di fattura
-    bool ExtractFatturaInfo(const std::string& xmlPath, FatturaInfo& info);
-
-    // Restituisce le informazioni di tutte le fatture in una cartella
-    std::vector<FatturaInfo> GetFattureInfoFromFolder(const std::string& folderPath);
-
-    // Verifica se il file XML è una FatturaPA
-    bool IsFatturaPA(const std::string& xmlPath);
+    static QByteArray decodificaP7m(const QByteArray& dati);
+    // HTML unico, una fattura per pagina, da più HTML prodotti da trasforma()
+    static QString    unisciHtml(const QStringList& html);
+    static bool       supportato(const QString& nome);
 
 private:
-    // Pimpl: nasconde i tipi di libxml2 dall'header
-    struct XmlImpl;
-    XmlImpl* m_impl;
+    void    caricaFile(const QString& path, const QString& nome, EsitoCaricamento& esito, int livello);
+    void    caricaZip(const QString& path, const QString& nome, EsitoCaricamento& esito, int livello);
+    QString nuovoFile(const QByteArray& dati, const QString& estensione);
 
-    // Helper: estrae il testo di un nodo XPath su un documento già caricato
-    static std::string GetNodeTextFromDoc(void* doc,
-                                          const std::string& xpath,
-                                          const std::string& nsPrefix = "",
-                                          const std::string& nsUri   = "");
+    QString                m_temp;
+    int                    m_contatore = 0;
+    QHash<QString, void*>  m_fogli;     // fogli di stile già compilati
 };
