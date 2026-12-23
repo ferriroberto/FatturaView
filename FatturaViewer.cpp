@@ -741,6 +741,18 @@ void FatturaViewer::CleanupBrowser(HWND hBrowser)
     }
 }
 
+bool FatturaViewer::Pronto(HWND hBrowser)
+{
+    BrowserData* pData = hBrowser ? (BrowserData*)GetWindowLongPtr(hBrowser, GWLP_USERDATA) : nullptr;
+    if (!pData || !pData->pWebBrowser)
+        return false;
+    READYSTATE stato = READYSTATE_UNINITIALIZED;
+    VARIANT_BOOL occupato = VARIANT_TRUE;
+    pData->pWebBrowser->get_ReadyState(&stato);
+    pData->pWebBrowser->get_Busy(&occupato);
+    return stato == READYSTATE_COMPLETE && occupato == VARIANT_FALSE;
+}
+
 void FatturaViewer::PrintDocument(HWND hBrowser)
 {
     if (!hBrowser)

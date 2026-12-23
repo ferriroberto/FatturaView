@@ -96,7 +96,7 @@ HFONT g_hFontSearch = NULL;                     // Font più grande per la barra
 #define LARGHEZZA_ORDINA 150
 #define ALTEZZA_RIEPILOGO 24
 
-#define APP_VERSION L"1.4.0"
+#define APP_VERSION L"1.4.1"
 #define APP_AUTHOR L"Roberto Ferri"
 
 // Costanti per temi Windows 11 (alcune potrebbero non essere definite in vecchie versioni SDK)
@@ -2111,10 +2111,34 @@ static bool ScegliFatture(HWND hWnd, std::vector<int>& scelte)
     return !scelte.empty();
 }
 
-static bool EdgePresente(HWND hWnd)
+// Stampa di Windows, per i PC senza un browser adatto. Usa un visualizzatore a parte, fuori dalla vista.
+static void StampaConWindows(HWND hWnd, const std::wstring& htmlPath)
 {
-    if (!Esportazione::TrovaEdge().empty()) return true;
-    MessageBoxW(hWnd, L"Per creare i PDF e stampare serve Microsoft Edge, che non risulta installato.", L"Microsoft Edge non trovato", MB_OK | MB_ICONWARNING);
+    static HWND vista = NULL;
+    if (!vista) vista = FatturaViewer::CreateBrowserControl(hWnd, hInst, -2000, 0, 900, 1200);
+    if (!vista) return;
+    FatturaViewer::NavigateToHTML(vista, htmlPath);
+    bool pronta = false;
+    {
+        Avanzamento av(hWnd, L"Preparazione della stampa");
+        av.Passo(1, 1, L"Impaginazione...");
+        for (int i = 0; i < 1200 && av.Continua(); ++i)
+        {
+            Sleep(50);
+            // I primi istanti lo stato è ancora quello della pagina precedente
+            if (i > 6 && FatturaViewer::Pronto(vista)) { pronta = true; break; }
+        }
+    }
+    if (pronta) FatturaViewer::PrintDocument(vista);
+}
+
+static bool PossoCrearePdf(HWND hWnd)
+{
+    if (!Esportazione::TrovaBrowser().empty()) return true;
+    if (MessageBoxW(hWnd, L"Per salvare direttamente in PDF serve un browser come Edge, Chrome, Brave o Vivaldi, e su questo PC non ne risulta nessuno.\n\n"
+                          L"Puoi ottenere lo stesso un PDF dalla stampa di Windows, scegliendo la stampante \"Microsoft Print to PDF\".\n\n"
+                          L"Vuoi aprirla adesso?", L"Salva in PDF", MB_YESNO | MB_ICONINFORMATION) == IDYES)
+        OnStampa(hWnd);
     return false;
 }
 
@@ -2156,7 +2180,7 @@ static void AvvisaFalliti(HWND hWnd, const std::vector<std::wstring>& falliti)
 void OnSalvaPdfUnico(HWND hWnd)
 {
     std::vector<int> scelte;
-    if (!ScegliFatture(hWnd, scelte) || !EdgePresente(hWnd)) return;
+    if (!ScegliFatture(hWnd, scelte) || !PossoCrearePdf(hWnd)) return;
     const std::wstring dest = DialogoSalva(hWnd, L"Salva in PDF",
         scelte.size() == 1 ? NomePdf(g_fattureInfo[scelte[0]]) : std::wstring(L"Fatture.pdf"), GUID_PDF);
     if (dest.empty()) return;
@@ -2194,7 +2218,7 @@ void OnSalvaPdfUnico(HWND hWnd)
 void OnSalvaPdfSeparati(HWND hWnd)
 {
     std::vector<int> scelte;
-    if (!ScegliFatture(hWnd, scelte) || !EdgePresente(hWnd)) return;
+    if (!ScegliFatture(hWnd, scelte) || !PossoCrearePdf(hWnd)) return;
     const std::vector<std::wstring> c = DialogoApri(hWnd, L"Cartella in cui salvare i PDF", true, GUID_PDF);
     if (c.empty()) return;
 
@@ -2234,7 +2258,7 @@ void OnSalvaPdfSeparati(HWND hWnd)
 void OnStampa(HWND hWnd)
 {
     std::vector<int> scelte;
-    if (!ScegliFatture(hWnd, scelte) || !EdgePresente(hWnd)) return;
+    if (!ScegliFatture(hWnd, scelte)) return;
     g_occupato = true;
     std::vector<std::wstring> falliti, html;
     {
@@ -2245,14 +2269,20 @@ void OnStampa(HWND hWnd)
     AvvisaFalliti(hWnd, falliti);
     if (html.empty()) return;
     std::wstring h = Esportazione::UnisciHtml(html);
-    // La finestra di Edge propone subito la stampa e si chiude quando è finita
-    h.insert(h.rfind(L"</body>"), L"<script>addEventListener('afterprint',function(){close()});"
-                                  L"addEventListener('load',function(){setTimeout(function(){print()},300)});</script>");
     static int n = 0;
     const std::wstring p = g_extractPath + L"stampante" + std::to_wstring(++n) + L".html";
+    if (Esportazione::TrovaBrowser().empty())
+    {
+        FatturaViewer::SaveHTMLToFile(h, p);
+        StampaConWindows(hWnd, p);
+        return;
+    }
+    // La finestra del browser propone subito la stampa e si chiude quando è finita
+    h.insert(h.rfind(L"</body>"), L"<script>addEventListener('afterprint',function(){close()});"
+                                  L"addEventListener('load',function(){setTimeout(function(){print()},300)});</script>");
     FatturaViewer::SaveHTMLToFile(h, p);
-    if (Esportazione::ApriStampa(p)) Stato(L"Scegli la stampante nella finestra di Edge");
-    else MessageBoxW(hWnd, L"Impossibile avviare la stampa.", L"Stampa", MB_OK | MB_ICONERROR);
+    if (Esportazione::ApriStampa(p)) Stato(L"Scegli la stampante nella finestra che si è aperta");
+    else StampaConWindows(hWnd, p);
 }
 
 // ===========================================================================

@@ -21,6 +21,7 @@ public:
     static std::wstring GetWelcomePageHTML();
     static void ShowWelcomePage(HWND hBrowser);
     static void CleanupBrowser(HWND hBrowser);
+    static bool Pronto(HWND hBrowser);   // true quando la pagina è caricata del tutto
     static void PrintDocument(HWND hBrowser);
     static void PrintDocumentSilent(HWND hBrowser);
     static void SetZoom(HWND hBrowser, int zoomPercent);

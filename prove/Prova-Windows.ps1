@@ -36,12 +36,21 @@ Verifica "allegato compresso"      ($t -contains "ALLEGATO`tnota.txt`t7")
 $pdf = Join-Path $Uscita "fatture di prova.pdf"
 Verifica "PDF: codice di uscita"   ((Esegui @("--pdf", $pdf, $fatture)) -eq 0)
 Verifica "PDF creato"              ((Test-Path $pdf) -and (Get-Item $pdf).Length -gt 20000)
+$chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+if (Test-Path $chrome) {
+    $env:FATTURAVIEW_BROWSER = $chrome
+    $pdf2 = Join-Path $Uscita "con chrome.pdf"
+    Verifica "PDF con Chrome al posto di Edge" (((Esegui @("--pdf", $pdf2, $fatture)) -eq 0) -and (Get-Item $pdf2).Length -gt 20000)
+}
+$env:FATTURAVIEW_BROWSER = "nessuno"
+Verifica "PDF senza browser: errore, non blocco" ((Esegui @("--pdf", (Join-Path $Uscita "mai.pdf"), $fatture)) -eq 1)
+$env:FATTURAVIEW_BROWSER = $null
 Verifica "file inesistente rifiutato" ((Esegui @("--elenco", $e, "C:\non\esiste.xml")) -eq 1)
 Verifica "nessun residuo in Temp"  (-not (Get-ChildItem $env:TEMP -Directory -Filter "FatturaView-*"))
 
 if ($Finestra) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);}'
+    Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);}'
     function Foto([string]$n) {
         $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
         $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
@@ -72,6 +81,19 @@ if ($Finestra) {
     $p.CloseMainWindow() | Out-Null
     Verifica "chiusura regolare" ($p.WaitForExit(10000) -and $p.ExitCode -eq 0)
     if (-not $p.HasExited) { $p.Kill() }
+
+    # Senza browser la stampa passa dalla finestra di Windows
+    $env:FATTURAVIEW_BROWSER = "nessuno"
+    $p = Start-Process $Exe -ArgumentList "`"$fatture\IT01_a.xml`"" -PassThru; Start-Sleep 6
+    $p.Refresh(); [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+    Tasti "^p" 6000; Foto "10-stampa-windows"
+    Verifica "finestra di stampa di Windows" ([W]::FindWindow("#32770", "Print") -ne [IntPtr]::Zero)
+    Tasti "{ESC}" 2000
+    Verifica "attivo dopo la stampa annullata" (-not $p.HasExited)
+    $p.CloseMainWindow() | Out-Null
+    Verifica "chiusura regolare senza browser" ($p.WaitForExit(10000) -and $p.ExitCode -eq 0)
+    if (-not $p.HasExited) { $p.Kill() }
+    $env:FATTURAVIEW_BROWSER = $null
 }
 if ($script:errori) { Write-Host "$($script:errori) prove non riuscite" -ForegroundColor Red; exit 1 }
 Write-Host "Tutte le prove riuscite" -ForegroundColor Green
