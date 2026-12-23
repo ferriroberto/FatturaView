@@ -36,14 +36,15 @@ Applicazione Windows per la visualizzazione di fatture elettroniche XML italiane
 - La fattura viene visualizzata nel pannello destro
 
 ### 3. Cambiare foglio di stile
-- Menu: **Visualizza → Seleziona foglio di stile...**
-- Selezionare un nuovo file XSLT
-- La fattura corrente viene ricaricata con il nuovo stile
+- Menu o pulsante **Visualizza → Seleziona foglio di stile...** / **Foglio...**
+- Selezionare un file `.xsl` o `.xslt`, anche da una cartella esterna a `Resources`
+- Le fatture selezionate vengono ricaricate con il nuovo stile
 
 ### 4. Generare PDF
 - Selezionare una o più fatture dalla lista
 - Menu: **Strumenti → Stampa fatture selezionate (PDF)**
-- Il PDF viene generato e aperto automaticamente
+- Scegliere il percorso e il nome del PDF nella finestra di salvataggio
+- Il PDF unico viene generato con Edge e aperto automaticamente
 
 ### 5. Configurare la firma digitale (opzionale)
 - Menu: **Strumenti → Configurazione firma PDF...**

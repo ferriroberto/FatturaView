@@ -124,6 +124,7 @@ void                OnOpenFile(HWND hWnd);
 void                OnOpenPaths(HWND hWnd, const std::vector<std::wstring>& paths);
 void                OnApplyStylesheet(HWND hWnd);
 void                OnApplySpecificStylesheet(HWND hWnd, const std::wstring& keyword);
+void                OnSelectStylesheet(HWND hWnd);
 void                OnApplyStylesheetMultiple(HWND hWnd, const std::wstring& xsltPath, const std::vector<int>& indices);
 std::vector<int>    GetSelectedFattureIndices();
 void                UpdateNavButtons();
@@ -135,6 +136,8 @@ std::wstring        FindEdgePath();
 std::wstring        ExtractBodyContent(const std::wstring& html);
 std::wstring        GetTempExtractionPath();
 std::wstring        OpenFileDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title);
+std::wstring        SelectStylesheetFile(HWND hWnd);
+std::wstring        SavePdfFileDialog(HWND hWnd);
 std::vector<std::wstring> OpenMultipleFilesDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title);
 HWND                CreateToolbar(HWND hParent, HINSTANCE hInst);
 std::wstring        GetApplicationPath();
@@ -1020,40 +1023,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 OnPrintToPDF(hWnd);
                 break;
             case IDM_CONTEXT_CHANGE_STYLE:
-                // Apri il dialogo di selezione foglio di stile
-                if (DialogBox(hInst, MAKEINTRESOURCE(IDD_STYLESHEET_SELECTOR), hWnd, StylesheetSelector) == IDOK && !g_lastXsltPath.empty())
-                {
-                    std::vector<int> selectedIndices = GetSelectedFattureIndices();
-                    if (!selectedIndices.empty())
-                    {
-                        if (selectedIndices.size() == 1)
-                        {
-                            // Singola fattura - imposta il path corrente e applica
-                            g_currentXmlPath = g_fattureInfo[selectedIndices[0]].filePath;
-                            if (g_pParser && g_pParser->LoadXmlFile(g_currentXmlPath))
-                            {
-                                // Usa il foglio selezionato
-                                std::wstring htmlOutput;
-                                if (g_pParser->ApplyXsltTransform(g_lastXsltPath, htmlOutput))
-                                {
-                                    std::wstring htmlPath = g_extractPath + L"fattura_visualizzata.html";
-                                    FatturaViewer::SaveHTMLToFile(htmlOutput, htmlPath);
-                                    if (g_hBrowserWnd)
-                                        FatturaViewer::NavigateToHTML(g_hBrowserWnd, htmlPath);
-                                    if (g_hStatusBar)
-                                        SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Fattura visualizzata");
-                                    if (g_hBrowserWnd)
-                                        FatturaViewer::ShowNotification(g_hBrowserWnd, L"Fattura visualizzata", L"success");
-                                }
-                            }
-                        }
-                        else
-                        {
-                            // Multiple fatture
-                            OnApplyStylesheetMultiple(hWnd, g_lastXsltPath, selectedIndices);
-                        }
-                    }
-                }
+                OnSelectStylesheet(hWnd);
                 break;
             case IDM_CONTEXT_VIEW_MINISTERO:
                 // Applica foglio Ministero alla fattura selezionata
@@ -1064,22 +1034,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 OnApplySpecificStylesheet(hWnd, L"Asso");
                 break;
             case IDM_SETTINGS_SELECT_STYLESHEET:
-            {
-                if (DialogBox(hInst, MAKEINTRESOURCE(IDD_STYLESHEET_SELECTOR), hWnd, StylesheetSelector) == IDOK && !g_lastXsltPath.empty())
-                {
-                    std::vector<int> selectedIndices = GetSelectedFattureIndices();
-                    if (selectedIndices.size() > 1)
-                    {
-                        OnApplyStylesheetMultiple(hWnd, g_lastXsltPath, selectedIndices);
-                    }
-                    else if (!selectedIndices.empty())
-                    {
-                        g_currentXmlPath = g_fattureInfo[selectedIndices[0]].filePath;
-                        OnApplyStylesheet(hWnd);
-                    }
-                }
+                OnSelectStylesheet(hWnd);
                 break;
-            }
             case IDC_SEARCH_EDIT:
                 if (HIWORD(wParam) == EN_CHANGE)
                 {
@@ -1667,6 +1623,44 @@ std::wstring OpenFileDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title)
     }
 
     return L"";
+}
+
+std::wstring SelectStylesheetFile(HWND hWnd)
+{
+    std::vector<WCHAR> path(32768, L'\0');
+    const std::wstring resourcesPath = GetResourcesPath();
+    const WCHAR filter[] = L"Fogli di stile XSLT (*.xsl;*.xslt)\0*.xsl;*.xslt\0Tutti i file (*.*)\0*.*\0";
+
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hWnd;
+    ofn.lpstrFile = path.data();
+    ofn.nMaxFile = static_cast<DWORD>(path.size());
+    ofn.lpstrFilter = filter;
+    ofn.lpstrInitialDir = resourcesPath.empty() ? nullptr : resourcesPath.c_str();
+    ofn.lpstrTitle = L"Seleziona foglio di stile";
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_EXPLORER;
+
+    return GetOpenFileNameW(&ofn) ? std::wstring(path.data()) : std::wstring();
+}
+
+std::wstring SavePdfFileDialog(HWND hWnd)
+{
+    std::vector<WCHAR> path(32768, L'\0');
+    wcscpy_s(path.data(), path.size(), L"FattureSelezionate.pdf");
+    const WCHAR filter[] = L"File PDF (*.pdf)\0*.pdf\0Tutti i file (*.*)\0*.*\0";
+
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hWnd;
+    ofn.lpstrFile = path.data();
+    ofn.nMaxFile = static_cast<DWORD>(path.size());
+    ofn.lpstrFilter = filter;
+    ofn.lpstrTitle = L"Salva come PDF";
+    ofn.lpstrDefExt = L"pdf";
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_EXPLORER;
+
+    return GetSaveFileNameW(&ofn) ? std::wstring(path.data()) : std::wstring();
 }
 
 std::vector<std::wstring> OpenMultipleFilesDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title)
@@ -2534,6 +2528,27 @@ void OnApplySpecificStylesheet(HWND hWnd, const std::wstring& keyword)
     }
 }
 
+void OnSelectStylesheet(HWND hWnd)
+{
+    const std::wstring xsltPath = SelectStylesheetFile(hWnd);
+    if (xsltPath.empty())
+        return;
+
+    g_lastXsltPath = xsltPath;
+    SaveStylesheetPreference(xsltPath);
+
+    const std::vector<int> selectedIndices = GetSelectedFattureIndices();
+    if (selectedIndices.size() > 1)
+    {
+        OnApplyStylesheetMultiple(hWnd, xsltPath, selectedIndices);
+    }
+    else if (!selectedIndices.empty())
+    {
+        g_currentXmlPath = g_fattureInfo[selectedIndices[0]].filePath;
+        OnApplyStylesheet(hWnd);
+    }
+}
+
 std::wstring FindEdgePath()
 {
     WCHAR buffer[MAX_PATH];
@@ -2583,9 +2598,15 @@ void OnPrintToPDF(HWND hWnd)
 
     if (g_lastXsltPath.empty() || GetFileAttributesW(g_lastXsltPath.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
-        if (DialogBox(hInst, MAKEINTRESOURCE(IDD_STYLESHEET_SELECTOR), hWnd, StylesheetSelector) != IDOK || g_lastXsltPath.empty())
+        g_lastXsltPath = SelectStylesheetFile(hWnd);
+        if (g_lastXsltPath.empty())
             return;
+        SaveStylesheetPreference(g_lastXsltPath);
     }
+
+    const std::wstring pdfPath = SavePdfFileDialog(hWnd);
+    if (pdfPath.empty())
+        return;
 
     HCURSOR hOldCursor = SetCursor(LoadCursor(NULL, IDC_WAIT));
     if (g_hStatusBar)
@@ -2653,7 +2674,6 @@ void OnPrintToPDF(HWND hWnd)
 
     // Converti HTML in PDF tramite Microsoft Edge (headless)
     std::wstring edgePath = FindEdgePath();
-    std::wstring pdfPath  = g_extractPath + L"FattureSelezionate.pdf";
     DeleteFileW(pdfPath.c_str());
 
     if (!edgePath.empty())
