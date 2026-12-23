@@ -19,7 +19,7 @@ Stampa, PDF e allegati riguardano le fatture spuntate; se non ce ne sono, quelle
 
 ## Stampare e salvare
 
-- **Stampa** (Ctrl+P): si apre la finestra di Edge per scegliere la stampante
+- **Stampa** (Ctrl+P): si apre la finestra del browser (Edge, Chrome, Brave o Vivaldi) o quella di Windows per scegliere la stampante
 - **Salva PDF** (Ctrl+S): un solo PDF, con ogni fattura su una pagina nuova
 - **File > Salva un PDF per ogni fattura** (Ctrl+Maiusc+S)
 - **Allegati**: salva in una cartella tutti gli allegati delle fatture scelte

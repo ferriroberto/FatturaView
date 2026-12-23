@@ -48,19 +48,64 @@ namespace
     }
 }
 
-std::wstring Esportazione::TrovaEdge()
+std::vector<std::wstring> Esportazione::TrovaBrowser()
 {
-    const wchar_t* percorsi[] = {
-        L"%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe",
-        L"%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe",
-        L"%LocalAppData%\\Microsoft\\Edge\\Application\\msedge.exe" };
-    for (const wchar_t* p : percorsi)
+    std::vector<std::wstring> trovati;
+    auto aggiungi = [&](std::wstring p) {
+        if (p.size() > 1 && p.front() == L'"') p = p.substr(1, p.find(L'"', 1) - 1);
+        const DWORD a = p.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(p.c_str());
+        if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY)) return;
+        for (const auto& t : trovati) if (_wcsicmp(t.c_str(), p.c_str()) == 0) return;
+        trovati.push_back(p);
+    };
+    auto espandi = [](const wchar_t* p) {
+        wchar_t b[1024];
+        const DWORD n = ExpandEnvironmentStringsW(p, b, 1024);
+        return n && n <= 1024 ? std::wstring(b) : std::wstring();
+    };
+
+    wchar_t imposto[1024];
+    const DWORD n = GetEnvironmentVariableW(L"FATTURAVIEW_BROWSER", imposto, 1024);
+    if (n && n < 1024) { aggiungi(imposto); return trovati; }
+
+    struct Browser { const wchar_t* exe; const wchar_t* cartella; };
+    const Browser noti[] = {
+        { L"msedge.exe",  L"Microsoft\\Edge\\Application" },
+        { L"chrome.exe",  L"Google\\Chrome\\Application" },
+        { L"brave.exe",   L"BraveSoftware\\Brave-Browser\\Application" },
+        { L"vivaldi.exe", L"Vivaldi\\Application" },
+        { L"chrome.exe",  L"Chromium\\Application" } };
+    for (const Browser& b : noti)
     {
-        wchar_t b[MAX_PATH];
-        ExpandEnvironmentStringsW(p, b, MAX_PATH);
-        if (GetFileAttributesW(b) != INVALID_FILE_ATTRIBUTES) return b;
+        // Prima il percorso registrato in Windows, poi le cartelle abituali
+        for (HKEY radice : { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE })
+        {
+            wchar_t v[1024];
+            DWORD dim = sizeof(v);
+            const std::wstring chiave = std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + b.exe;
+            if (RegGetValueW(radice, chiave.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, v, &dim) == ERROR_SUCCESS) aggiungi(v);
+        }
+        for (const wchar_t* base : { L"%ProgramFiles(x86)%", L"%ProgramFiles%", L"%LocalAppData%" })
+            aggiungi(espandi(base) + L"\\" + b.cartella + L"\\" + b.exe);
     }
-    return L"";
+
+    // Dopo un aggiornamento incompleto Edge puo' restare solo in EdgeCore\<versione>
+    const std::wstring core = espandi(L"%ProgramFiles(x86)%\\Microsoft\\EdgeCore\\");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((core + L"*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        std::vector<std::wstring> versioni;
+        do
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != L'.') versioni.push_back(fd.cFileName);
+        while (FindNextFileW(h, &fd));
+        FindClose(h);
+        std::sort(versioni.begin(), versioni.end(), [](const std::wstring& a, const std::wstring& b) {
+            return StrCmpLogicalW(a.c_str(), b.c_str()) > 0;
+        });
+        for (const auto& v : versioni) aggiungi(core + v + L"\\msedge.exe");
+    }
+    return trovati;
 }
 
 std::wstring Esportazione::PercorsoLibero(const std::wstring& cartella, const std::wstring& nome)
@@ -110,19 +155,14 @@ std::wstring Esportazione::UnisciHtml(const std::vector<std::wstring>& html)
     return out + L"</head><body>" + corpo + L"</body></html>";
 }
 
-bool Esportazione::CreaPdf(const std::wstring& htmlPath, const std::wstring& pdfPath, const std::wstring& temp,
-                           const std::function<bool()>& continua)
+static bool CreaPdfCon(const std::wstring& browser, const std::wstring& htmlPath, const std::wstring& provvisorio,
+                       const std::wstring& profilo, const std::function<bool()>& continua, bool& annullato)
 {
-    const std::wstring edge = TrovaEdge();
-    if (edge.empty()) return false;
-
-    // Si scrive prima nella cartella temporanea: a destinazione arriva solo un PDF completo
-    const std::wstring provvisorio = temp + L"uscita.pdf";
     DeleteFileW(provvisorio.c_str());
 
-    // Un profilo dedicato evita che un Edge già aperto prenda in carico la richiesta e la ignori
-    std::wstring cmd = L"\"" + edge + L"\" --headless=new --disable-gpu --no-first-run --disable-extensions"
-        L" --no-pdf-header-footer --user-data-dir=\"" + temp + L"edge\" --print-to-pdf=\"" + provvisorio +
+    // Un profilo dedicato evita che un browser già aperto prenda in carico la richiesta e la ignori
+    std::wstring cmd = L"\"" + browser + L"\" --headless=new --disable-gpu --no-first-run --disable-extensions"
+        L" --no-pdf-header-footer --user-data-dir=\"" + profilo + L"\" --print-to-pdf=\"" + provvisorio +
         L"\" \"" + Url(htmlPath) + L"\"";
 
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
@@ -134,7 +174,7 @@ bool Esportazione::CreaPdf(const std::wstring& htmlPath, const std::wstring& pdf
     }
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = {};
-    if (!CreateProcessW(edge.c_str(), &cmd[0], nullptr, nullptr, FALSE, CREATE_SUSPENDED | CREATE_NO_WINDOW,
+    if (!CreateProcessW(browser.c_str(), &cmd[0], nullptr, nullptr, FALSE, CREATE_SUSPENDED | CREATE_NO_WINDOW,
                         nullptr, nullptr, &si, &pi))
     {
         if (job) CloseHandle(job);
@@ -150,18 +190,34 @@ bool Esportazione::CreaPdf(const std::wstring& htmlPath, const std::wstring& pdf
     for (;;)
     {
         ok = PdfCompleto(provvisorio);
-        if (ok || (continua && !continua())) break;
+        if (ok) break;
+        if (continua && !continua()) { annullato = true; break; }
         const ULONGLONG ora = GetTickCount64();
         if (!finito && WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) finito = ora;
-        // Il primo processo di Edge può chiudersi poco prima che il file sia scritto
+        // Il primo processo del browser può chiudersi poco prima che il file sia scritto
         if ((finito && ora - finito > 10000) || ora - inizio > 180000) break;
         Sleep(50);
     }
-    if (job) CloseHandle(job);   // chiude anche tutti i processi figli di Edge
+    if (job) CloseHandle(job);   // chiude anche tutti i processi figli del browser
     else TerminateProcess(pi.hProcess, 0);
     WaitForSingleObject(pi.hProcess, 3000);
     CloseHandle(pi.hProcess);
+    return ok;
+}
 
+bool Esportazione::CreaPdf(const std::wstring& htmlPath, const std::wstring& pdfPath, const std::wstring& temp,
+                           const std::function<bool()>& continua)
+{
+    // Si scrive prima nella cartella temporanea: a destinazione arriva solo un PDF completo
+    const std::wstring provvisorio = temp + L"uscita.pdf";
+    bool ok = false, annullato = false;
+    int n = 0;
+    for (const std::wstring& b : TrovaBrowser())
+    {
+        // Ogni browser ha il suo profilo; se uno non funziona si passa al successivo
+        ok = CreaPdfCon(b, htmlPath, provvisorio, temp + L"browser" + std::to_wstring(++n), continua, annullato);
+        if (ok || annullato) break;
+    }
     if (ok)
         ok = MoveFileExW(provvisorio.c_str(), pdfPath.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING) != 0;
     DeleteFileW(provvisorio.c_str());
@@ -170,8 +226,8 @@ bool Esportazione::CreaPdf(const std::wstring& htmlPath, const std::wstring& pdf
 
 bool Esportazione::ApriStampa(const std::wstring& htmlPath)
 {
-    const std::wstring edge = TrovaEdge();
-    if (edge.empty()) return false;
     const std::wstring par = L"--no-first-run --app=\"" + Url(htmlPath) + L"\"";
-    return (INT_PTR)ShellExecuteW(nullptr, L"open", edge.c_str(), par.c_str(), nullptr, SW_SHOWNORMAL) > 32;
+    for (const std::wstring& b : TrovaBrowser())
+        if ((INT_PTR)ShellExecuteW(nullptr, L"open", b.c_str(), par.c_str(), nullptr, SW_SHOWNORMAL) > 32) return true;
+    return false;
 }

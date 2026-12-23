@@ -15,7 +15,7 @@ Le istruzioni per l'uso sono in [GUIDA_USO.md](GUIDA_USO.md). Per la versione Li
 
 ## Requisiti Windows
 
-Windows 10 o 11 a 64 bit, Microsoft Edge per PDF e stampa.
+Windows 10 o 11 a 64 bit. Per salvare in PDF serve un browser come Edge, Chrome, Brave o Vivaldi; senza, resta la stampa di Windows.
 
 ## Da riga di comando
 
