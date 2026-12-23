@@ -981,6 +981,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             case IDM_OPEN_ZIP:
                 OnOpenFile(hWnd);
                 break;
+            case IDM_PDF_SIGN_CONFIG:
+                DialogBox(hInst, MAKEINTRESOURCE(IDD_PDF_SIGN_CONFIG), hWnd, PdfSignConfigDialog);
+                break;
             case IDM_PREV_FATTURA:
                 if (g_currentHtmlIndex > 0 && g_hBrowserWnd)
                 {
@@ -1108,15 +1111,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                     }
                     else if (selCount > 1)
                     {
-                        // Selezione multipla: usa il foglio di stile di default automaticamente
+                        // Selezione multipla: usa Assosoftware come foglio predefinito
                         std::wstring xsltPath = g_lastXsltPath;
 
-                        // Se non c'è un foglio configurato, cerca il Ministero come default
                         if (xsltPath.empty() || GetFileAttributesW(xsltPath.c_str()) == INVALID_FILE_ATTRIBUTES)
                         {
                             std::wstring resourcesPath = GetResourcesPath();
                             WIN32_FIND_DATAW findData;
-                            HANDLE hFind = FindFirstFileW((resourcesPath + L"*Ministero*.xsl").c_str(), &findData);
+                            HANDLE hFind = FindFirstFileW((resourcesPath + L"*Asso*.xsl").c_str(), &findData);
                             if (hFind != INVALID_HANDLE_VALUE)
                             {
                                 xsltPath = resourcesPath + findData.cFileName;
@@ -2400,12 +2402,12 @@ void OnZoom(HWND hWnd, bool zoomIn)
     if (zoomIn)
     {
         if (g_zoomLevel < 200)
-            g_zoomLevel += 25;
+            g_zoomLevel += 10;
     }
     else
     {
         if (g_zoomLevel > 50)
-            g_zoomLevel -= 25;
+            g_zoomLevel -= 10;
     }
 
     FatturaViewer::SetZoom(g_hBrowserWnd, g_zoomLevel);

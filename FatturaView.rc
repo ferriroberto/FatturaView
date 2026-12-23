@@ -41,20 +41,25 @@ IDC_XMLREAD MENU
 BEGIN
     POPUP "   &File"
     BEGIN
-        MENUITEM "&Apri file fattura...",             IDM_OPEN_ZIP
+        MENUITEM "&Apri file fattura...", IDM_OPEN_ZIP
         MENUITEM SEPARATOR
-        MENUITEM "Stampa fatture selezionate (PDF)", IDM_PRINT_SELECTED
-        MENUITEM SEPARATOR
-        MENUITEM "&Esci",                           IDM_EXIT
+        MENUITEM "&Esci", IDM_EXIT
     END
     POPUP "   &Visualizza"
     BEGIN
-        MENUITEM "Applica foglio stile &Ministero",     IDM_APPLY_MINISTERO
-        MENUITEM "Applica foglio stile &Assosoftware",  IDM_APPLY_ASSOSOFTWARE
-    END
-    POPUP "   &Impostazioni"
-    BEGIN
+        MENUITEM "Applica foglio stile &Ministero", IDM_APPLY_MINISTERO
+        MENUITEM "Applica foglio stile &Assosoftware", IDM_APPLY_ASSOSOFTWARE
+        MENUITEM SEPARATOR
         MENUITEM "&Seleziona foglio di stile...", IDM_SETTINGS_SELECT_STYLESHEET
+        MENUITEM SEPARATOR
+        MENUITEM "Zoom +", IDM_ZOOM_IN
+        MENUITEM "Zoom -", IDM_ZOOM_OUT
+    END
+    POPUP "   &Strumenti"
+    BEGIN
+        MENUITEM "Stampa fatture selezionate (PDF)", IDM_PRINT_SELECTED
+        MENUITEM SEPARATOR
+        MENUITEM "Configurazione firma PDF...", IDM_PDF_SIGN_CONFIG
     END
     POPUP "   &?"
     BEGIN
@@ -73,8 +78,12 @@ END
 
 IDC_XMLREAD ACCELERATORS
 BEGIN
-    "?",            IDM_ABOUT,              ASCII,  ALT
-    "/",            IDM_ABOUT,              ASCII,  ALT
+    "O",            IDM_OPEN_ZIP,            VIRTKEY, CONTROL
+    "Q",            IDM_EXIT,                VIRTKEY, CONTROL
+    VK_OEM_PLUS,     IDM_ZOOM_IN,              VIRTKEY, CONTROL
+    VK_OEM_MINUS,    IDM_ZOOM_OUT,             VIRTKEY, CONTROL
+    "?",            IDM_ABOUT,                ASCII, ALT
+    "/",            IDM_ABOUT,                ASCII, ALT
 END
 
 
