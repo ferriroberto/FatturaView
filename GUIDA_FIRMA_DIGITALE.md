@@ -148,7 +148,7 @@ La password del certificato viene salvata in:
 %APPDATA%\FatturaView\pdfsign.cfg
 ```
 
-**⚠️ IMPORTANTE**: Questo file contiene la password in chiaro. Proteggi l'accesso al tuo computer.
+La password è cifrata con la protezione dati di Windows: può rileggerla solo il tuo utente su questo PC. Fino alla 1.4.2 era in chiaro; viene convertita al primo avvio della 1.4.3.
 
 **Raccomandazioni**:
 - Usa password complesse per il certificato
