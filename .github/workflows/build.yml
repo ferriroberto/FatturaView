@@ -1,12 +1,11 @@
 name: Build e release
 
 # Ogni modifica viene compilata e provata su Linux e Windows.
-# Con un'etichetta vX.Y.Z si prepara anche la release, in bozza: gli utenti la vedono,
-# e l'aggiornamento automatico la propone, solo quando la bozza viene pubblicata.
+# Quando in main arriva una versione non ancora pubblicata si prepara anche la release, in bozza:
+# gli utenti la vedono, e l'aggiornamento automatico la propone, solo quando la bozza viene pubblicata.
 on:
   push:
     branches: [ develop, release/*, main ]
-    tags: [ 'v*' ]
   pull_request:
     branches: [ develop, main ]
   workflow_dispatch:
@@ -132,7 +131,7 @@ jobs:
   # ---------------------------------------------------------------------------
   release:
     name: Prepara la release in bozza
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [ build-linux, build-windows ]
     runs-on: ubuntu-22.04
     permissions:
@@ -148,10 +147,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v="${GITHUB_REF_NAME#v}"
-          grep -q "APP_VERSION L\"$v\"" FatturaView.cpp || { echo "La versione nel codice Windows non è $v"; exit 1; }
-          grep -q "VERSION $v " linux/CMakeLists.txt || { echo "La versione nel codice Linux non è $v"; exit 1; }
+          v=$(sed -n 's/^#define APP_VERSION L"\([0-9.]*\)".*/\1/p' FatturaView.cpp)
+          test -n "$v"
+          stato=$(gh release view "v$v" --json isDraft --jq .isDraft 2>/dev/null || echo assente)
+          if [ "$stato" = false ]; then echo "La versione $v è già pubblicata: nessuna bozza"; exit 0; fi
+          grep -q "VERSION $v " linux/CMakeLists.txt || { echo "Windows è alla $v, Linux no"; exit 1; }
           ls -l pacchetti
           test "$(ls pacchetti | wc -l)" = 4
           { cat NOTE_RILASCIO.md; printf '\n### Codici SHA-256\n```\n'; (cd pacchetti && sha256sum *); echo '```'; } > note.md
-          gh release create "$GITHUB_REF_NAME" pacchetti/* --draft --title "FatturaView $GITHUB_REF_NAME" --notes-file note.md
+          if [ "$stato" = true ]; then gh release delete "v$v" --yes; fi
+          gh release create "v$v" pacchetti/* --draft --target "$GITHUB_SHA" --title "FatturaView v$v" --notes-file note.md
