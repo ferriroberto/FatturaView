@@ -96,7 +96,7 @@ HFONT g_hFontSearch = NULL;                     // Font più grande per la barra
 #define LARGHEZZA_ORDINA 150
 #define ALTEZZA_RIEPILOGO 24
 
-#define APP_VERSION L"1.4.2"
+#define APP_VERSION L"1.4.3"
 #define APP_AUTHOR L"Roberto Ferri"
 
 // Costanti per temi Windows 11 (alcune potrebbero non essere definite in vecchie versioni SDK)
@@ -239,6 +239,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     }
 
     HACCEL hAccelTable = LoadAccelerators(hInstance, MAKEINTRESOURCE(IDC_XMLREAD));
+
+    {
+        // Converte subito un'eventuale password salvata in chiaro dalle versioni precedenti
+        PdfSignConfig firma;
+        PdfSigner::LoadConfig(firma);
+    }
 
     // File passati all'avvio (per esempio con "Apri con"): si aprono a finestra pronta
     if (!argomenti.empty())

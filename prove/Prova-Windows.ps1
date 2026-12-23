@@ -60,7 +60,18 @@ if ($Finestra) {
     function Tasti([string]$k, [int]$ms = 1500) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds $ms }
     function Clic([int]$x, [int]$y) { [W]::SetCursorPos($x, $y) | Out-Null; [W]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [W]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 1200 }
 
+    # Password in chiaro lasciata da una versione precedente
+    $cfg = "$env:APPDATA\FatturaView\pdfsign.cfg"; $segreta = 'Prova$1"x'
+    New-Item -ItemType Directory -Force (Split-Path $cfg) | Out-Null
+    Set-Content $cfg "enabled=0","certPath=C:\x.pfx","certPassword=$segreta","signReason=Prova" -Encoding ascii
     $p = Start-Process $Exe -PassThru; Start-Sleep 5; Foto "1-benvenuto"; $p.CloseMainWindow() | Out-Null; $p.WaitForExit(8000) | Out-Null
+    Add-Type -AssemblyName System.Security
+    $t = Get-Content $cfg
+    $c = (@($t -match '^certPasswordProtetta=.') -replace '^certPasswordProtetta=', '') -join ''
+    $d = if ($c) { [Text.Encoding]::Unicode.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($c), $null, 'CurrentUser')) }
+    Verifica "password della firma cifrata" (($t -join "`n").IndexOf($segreta) -lt 0 -and $d -ceq $segreta)
+    Verifica "altre impostazioni conservate" (($t -contains "certPath=C:\x.pfx") -and ($t -contains "signReason=Prova"))
+    Remove-Item $cfg
     $p = Start-Process $Exe -ArgumentList "`"$fatture`"" -PassThru; Start-Sleep 6; Foto "2-avviso"
     Tasti "{ENTER}" 1500
     $p.Refresh(); [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null

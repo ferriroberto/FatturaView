@@ -8,7 +8,7 @@
 #define AppFullName    "FatturaView - Visualizzatore Fatture Elettroniche"
 ; La versione arriva da Build-Installer.ps1 o dal workflow (/DAppVersion=...)
 #ifndef AppVersion
-  #define AppVersion   "1.4.2"
+  #define AppVersion   "1.4.3"
 #endif
 #define AppPublisher   "Roberto Ferri"
 #define AppURL         "https://github.com/ferriroberto/FatturaView"

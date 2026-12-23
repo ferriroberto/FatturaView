@@ -3,9 +3,45 @@
 #include <shlobj.h>
 #include <atlbase.h>
 #include <comutil.h>
+#include <vector>
+#include <wincrypt.h>
 
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "comsuppw.lib")
+#pragma comment(lib, "crypt32.lib")
+
+// La password del certificato si salva cifrata con la protezione dati di Windows:
+// la può rileggere solo lo stesso utente sullo stesso PC.
+static std::wstring CifraPassword(const std::wstring& chiaro)
+{
+    if (chiaro.empty()) return L"";
+    DATA_BLOB in = { (DWORD)(chiaro.size() * sizeof(wchar_t)), (BYTE*)chiaro.data() }, out = {};
+    if (!CryptProtectData(&in, L"FatturaView", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return L"";
+    DWORD n = 0;
+    std::wstring testo;
+    const DWORD formato = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
+    if (CryptBinaryToStringW(out.pbData, out.cbData, formato, nullptr, &n))
+    {
+        std::vector<wchar_t> b(n);
+        if (CryptBinaryToStringW(out.pbData, out.cbData, formato, b.data(), &n)) testo.assign(b.data(), n);
+    }
+    LocalFree(out.pbData);
+    return testo;
+}
+
+static std::wstring DecifraPassword(const std::wstring& testo)
+{
+    DWORD n = 0;
+    if (testo.empty() || !CryptStringToBinaryW(testo.c_str(), 0, CRYPT_STRING_BASE64, nullptr, &n, nullptr, nullptr)) return L"";
+    std::vector<BYTE> b(n);
+    if (!CryptStringToBinaryW(testo.c_str(), 0, CRYPT_STRING_BASE64, b.data(), &n, nullptr, nullptr)) return L"";
+    DATA_BLOB in = { n, b.data() }, out = {};
+    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return L"";
+    const std::wstring chiaro((const wchar_t*)out.pbData, out.cbData / sizeof(wchar_t));
+    SecureZeroMemory(out.pbData, out.cbData);
+    LocalFree(out.pbData);
+    return chiaro;
+}
 
 std::wstring PdfSigner::GetConfigFilePath()
 {
@@ -29,6 +65,7 @@ bool PdfSigner::LoadConfig(PdfSignConfig& config)
     if (!file.is_open())
         return false;
 
+    bool inChiaro = false;
     std::wstring line;
     while (std::getline(file, line))
     {
@@ -43,8 +80,13 @@ bool PdfSigner::LoadConfig(PdfSignConfig& config)
             config.enabled = (value == L"1" || value == L"true");
         else if (key == L"certPath")
             config.certPath = value;
-        else if (key == L"certPassword")
+        else if (key == L"certPasswordProtetta")
+            config.certPassword = DecifraPassword(value);
+        else if (key == L"certPassword") // versioni fino alla 1.4.2: password in chiaro
+        {
             config.certPassword = value;
+            inChiaro = !value.empty();
+        }
         else if (key == L"signReason")
             config.signReason = value;
         else if (key == L"signLocation")
@@ -54,11 +96,18 @@ bool PdfSigner::LoadConfig(PdfSignConfig& config)
     }
 
     file.close();
+    if (inChiaro)
+        SaveConfig(config); // riscrive il file con la password cifrata
     return true;
 }
 
 bool PdfSigner::SaveConfig(const PdfSignConfig& config)
 {
+    // Se la cifratura non riesce non si scrive nulla: mai la password in chiaro
+    const std::wstring protetta = CifraPassword(config.certPassword);
+    if (protetta.empty() && !config.certPassword.empty())
+        return false;
+
     std::wstring configFile = GetConfigFilePath();
     std::wofstream file(configFile);
     
@@ -67,7 +116,7 @@ bool PdfSigner::SaveConfig(const PdfSignConfig& config)
 
     file << L"enabled=" << (config.enabled ? L"1" : L"0") << L"\n";
     file << L"certPath=" << config.certPath << L"\n";
-    file << L"certPassword=" << config.certPassword << L"\n";
+    file << L"certPasswordProtetta=" << protetta << L"\n";
     file << L"signReason=" << config.signReason << L"\n";
     file << L"signLocation=" << config.signLocation << L"\n";
     file << L"signContact=" << config.signContact << L"\n";
@@ -135,9 +184,7 @@ try {
     $certPath = ")";
     script += EscapePowerShellString(config.certPath);
     script += LR"("
-    $certPass = ")";
-    script += EscapePowerShellString(config.certPassword);
-    script += LR"("
+    $certPass = $env:FATTURAVIEW_CERT
     $reason = ")";
     script += EscapePowerShellString(config.signReason);
     script += LR"("
@@ -293,8 +340,12 @@ bool PdfSigner::SignPdf(const std::wstring& pdfPath, const PdfSignConfig& config
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
 
-    if (!CreateProcessW(NULL, (LPWSTR)psCommand.c_str(), NULL, NULL, FALSE,
-        CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
+    // La password passa al processo senza essere scritta su disco
+    SetEnvironmentVariableW(L"FATTURAVIEW_CERT", config.certPassword.c_str());
+    const BOOL avviato = CreateProcessW(NULL, (LPWSTR)psCommand.c_str(), NULL, NULL, FALSE,
+        CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    SetEnvironmentVariableW(L"FATTURAVIEW_CERT", NULL);
+    if (!avviato)
     {
         errorMsg = L"Impossibile avviare PowerShell";
         DeleteFileW(scriptPath.c_str());
