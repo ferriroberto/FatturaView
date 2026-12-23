@@ -8,6 +8,7 @@
 #include "PdfSigner.h"
 #include "AutoUpdater.h"
 #include "Esportazione.h"
+#include <commdlg.h>
 #include <shellapi.h>
 #include <vector>
 #include <string>
