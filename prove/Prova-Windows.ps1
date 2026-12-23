@@ -56,11 +56,11 @@ if ($Finestra) {
     Tasti "{ENTER}" 1500
     $p.Refresh(); [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
     Tasti "^f" 300; Tasti "12/A" 2500; Foto "3-ricerca-allegati"
-    Tasti "^a{DEL}" 1500; Tasti "^+a" 1000; Tasti "^1" 2500; Foto "4-spuntate-ministero"
+    Tasti "^a" 300; Tasti "{DEL}" 1500; Tasti "^+a" 1000; Tasti "^1" 2500; Foto "4-spuntate-ministero"
     Tasti "%{RIGHT}" 2000; Tasti "%{RIGHT}" 2500; Foto "5-successiva"
     Tasti "^s" 3000; Foto "6-salva-pdf"
     $dest = Join-Path $Uscita "dalla finestra.pdf"
-    [System.Windows.Forms.Clipboard]::SetText($dest); Tasti "^a^v" 500; Tasti "{ENTER}" 1500; Foto "7-avanzamento"
+    [System.Windows.Forms.Clipboard]::SetText($dest); Tasti "^a" 300; Tasti "^v" 700; Tasti "{ENTER}" 1500; Foto "7-avanzamento"
     for ($i = 0; $i -lt 60 -and -not (Test-Path $dest); $i++) { Start-Sleep 1 }
     Start-Sleep 4; Foto "8-pdf-aperto"
     Verifica "PDF dalla finestra" ((Test-Path $dest) -and (Get-Item $dest).Length -gt 20000)

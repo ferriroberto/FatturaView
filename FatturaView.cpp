@@ -251,7 +251,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     // Ciclo di messaggi principale:
     while (GetMessage(&msg, nullptr, 0, 0))
     {
-        if (!TranslateAccelerator(msg.hwnd, hAccelTable, &msg))
+        if (!TranslateAccelerator(g_hMainWnd, hAccelTable, &msg))
         {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
@@ -366,7 +366,7 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
    if (g_hStatusBar)
    {
        // Configura le parti della status bar (3 sezioni)
-       int parts[] = { 300, 500, -1 };
+       int parts[] = { 570, 760, -1 };
        SendMessage(g_hStatusBar, SB_SETPARTS, 3, (LPARAM)parts);
 
        // Testo nelle sezioni
