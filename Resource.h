@@ -67,6 +67,18 @@
 #define IDC_ABOUT_VERSION		1017
 #define IDC_SEARCH_EDIT			1016
 #ifndef IDC_STATIC
+#define IDC_ORDINA				1018
+#define IDM_APRI_CARTELLA		150
+#define IDM_PDF_UNICO			151
+#define IDM_PDF_SEPARATI		152
+#define IDM_SALVA_ALLEGATI		153
+#define IDM_SPUNTA_TUTTE		154
+#define IDM_SPUNTA_NESSUNA		155
+#define IDM_CERCA				156
+#define IDM_ZOOM_NORMALE		157
+// Messaggi interni della finestra principale
+#define WM_APP_APRI				(WM_APP + 50)
+#define WM_APP_ALLEGATO			(WM_APP + 51)
 #define IDC_STATIC				-1
 #endif
 // Valori predefiniti successivi per i nuovi oggetti

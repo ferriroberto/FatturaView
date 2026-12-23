@@ -1,119 +1,41 @@
-# Lettore Fatture Elettroniche
+# FatturaView
 
-## Descrizione
-Applicazione Windows per la visualizzazione di fatture elettroniche XML italiane con interfaccia a due pannelli.
+Visualizzatore gratuito di fatture elettroniche (FatturaPA) per Windows e Linux. Sito: <https://www.fatturaview.it>
 
-## Funzionalità
-- **Importazione archivi ZIP**: Estrae automaticamente file XML da archivi compressi
-- **Interfaccia a due pannelli**: 
-  - **Pannello sinistro**: Lista delle fatture estratte
-  - **Pannello destro**: Visualizzazione HTML integrata della fattura selezionata
-- **Applicazione fogli di stile**: 
-  - Foglio di stile Ministero dell'Economia
-  - Foglio di stile Assosoftware
-- **Visualizzazione integrata**: WebBrowser incorporato per vedere le fatture direttamente nell'applicazione
-- **Generazione PDF**: Converti fatture in PDF usando Microsoft Edge headless
-- **Firma digitale PDF**: Firma automaticamente i PDF generati con certificato digitale (elimina avvisi di sicurezza)
-- **Selezione multipla**: Genera PDF da più fatture contemporaneamente
-- **Memoria foglio di stile**: Ricorda l'ultimo foglio di stile usato per applicazioni successive
+## Funzioni
 
-## Utilizzo
+- Apre file `.xml`, `.p7m` e `.zip` (anche annidati), cartelle intere, file trascinati nella finestra
+- Mostra le fatture con i fogli di stile Ministero e Assosoftware, o con quello dedicato per le semplificate
+- Cerca, ordina e raggruppa; caselle di spunta per scegliere le fatture
+- Stampa, salva un PDF unico o un PDF per fattura
+- Apre e salva gli allegati
+- Funziona senza inviare le fatture in rete. La firma dei P7M non viene verificata
 
-### 1. Aprire un archivio ZIP
-- Menu: **File → Apri archivio ZIP...**
-- Selezionare il file ZIP contenente le fatture elettroniche
-- Le fatture verranno estratte e mostrate nella lista a sinistra
+Le istruzioni per l'uso sono in [GUIDA_USO.md](GUIDA_USO.md). Per la versione Linux vedi [linux/README.md](linux/README.md).
 
-### 2. Visualizzare una fattura
-**Metodo 1 - Doppio click:**
-- Fare doppio click su una fattura nella lista
-- Se è la prima volta, selezionare il foglio di stile XSLT
-- La fattura viene visualizzata nel pannello destro
+## Requisiti Windows
 
-**Metodo 2 - Menu:**
-- Selezionare una fattura dalla lista (singolo click)
-- Menu: **Visualizza → Applica foglio stile Ministero** o **Assosoftware**
-- La fattura viene visualizzata nel pannello destro
+Windows 10 o 11 a 64 bit, Microsoft Edge per PDF e stampa.
 
-### 3. Cambiare foglio di stile
-- Menu: **Visualizza → Cambia foglio di stile...**
-- Selezionare un nuovo file XSLT
-- La fattura corrente viene ricaricata con il nuovo stile
-
-### 4. Generare PDF
-- Selezionare una o più fatture dalla lista
-- Menu: **File → Stampa fatture selezionate (PDF)**
-- Il PDF viene generato e aperto automaticamente
-
-### 5. Configurare la firma digitale (opzionale)
-- Menu: **Impostazioni → Configurazione firma PDF...**
-- Abilita la firma digitale e configura il certificato
-- I PDF generati saranno automaticamente firmati
-- **Vedi GUIDA_FIRMA_DIGITALE.md per istruzioni dettagliate**
-
-## Layout dell'interfaccia
+## Da riga di comando
 
 ```
-┌─────────────────────────────────────────────────┐
-│ File  Visualizza  ?                             │
-├──────────────┬──────────────────────────────────┤
-│              │                                   │
-│  LISTA       │     VISUALIZZAZIONE              │
-│  FATTURE     │     FATTURA HTML                 │
-│              │                                   │
-│ • Fattura1   │  ┌─────────────────────────┐    │
-│ • Fattura2   │  │                         │    │
-│ • Fattura3   │  │  Contenuto fattura      │    │
-│ • ...        │  │  trasformata con XSLT   │    │
-│              │  │                         │    │
-│              │  └─────────────────────────┘    │
-│              │                                   │
-└──────────────┴──────────────────────────────────┘
+FatturaView.exe --pdf uscita.pdf file_o_cartelle...
+FatturaView.exe --elenco uscita.txt file_o_cartelle...
 ```
 
-## Fogli di stile XSLT
+Il codice di uscita è 0 se l'operazione riesce, 1 altrimenti.
 
-### Dove scaricare i fogli di stile:
+## Sviluppo
 
-**Foglio di stile Ministero:**
-- Disponibile sul sito dell'Agenzia delle Entrate
-- URL: https://www.fatturapa.gov.it/
+- **Windows**: `FatturaView.vcxproj`, Visual Studio 2026 (C++20, Win32, MSXML6). Installer: `Installer\Build-Installer.ps1`, con Inno Setup 6
+- **Linux**: cartella `linux/` (C++20, Qt 6)
+- **Prove**: cartella `prove/`, eseguite da GitHub a ogni modifica
 
-**Foglio di stile Assosoftware:**
-- Disponibile sul repository GitHub di Assosoftware
-- URL: https://github.com/assosoftware/
+### Pubblicare una versione
 
-## Requisiti
-- Windows 7 o superiore (Windows 10/11 raccomandato)
-- MSXML 6.0 (incluso in Windows)
-- Internet Explorer 11+ (per il controllo WebBrowser)
-- Microsoft Edge (per generazione PDF)
-- **Per firma digitale PDF**:
-  - PowerShell 3.0+ (incluso in Windows 8+)
-  - .NET Framework 4.5+ (incluso in Windows 8+)
-  - Certificato digitale in formato .pfx o .p12
-- **Importante**: Se il pannello destro non visualizza le fatture, consultare il file TROUBLESHOOTING.md
+1. Cambia il numero in `APP_VERSION` (`FatturaView.cpp`), in `Installer/FatturaView.iss` e in `linux/CMakeLists.txt`, e aggiorna `NOTE_RILASCIO.md`.
+2. Unisci in `main` e crea l'etichetta `vX.Y.Z`: GitHub compila, prova e prepara la release in bozza con tutti i pacchetti.
+3. Pubblica la bozza. Da quel momento il programma propone l'aggiornamento agli utenti.
 
-## Risoluzione problemi comuni
-
-### Il pannello destro è vuoto
-1. Verifica che Internet Explorer 11 sia installato
-2. Esegui l'applicazione come Amministratore
-3. Controlla che il file XSLT sia valido
-4. Consulta TROUBLESHOOTING.md per dettagli
-
-### L'applicazione si blocca
-1. Chiudi e riapri l'applicazione
-2. Usa file ZIP più piccoli (max 50 fatture)
-3. Verifica memoria disponibile
-
-Per tutti i problemi, consulta il file **TROUBLESHOOTING.md** incluso nella distribuzione.
-
-## Note tecniche
-- I file vengono estratti in una cartella temporanea
-- Formato supportato: FatturaPA XML (standard italiano)
-- Trasformazione XSLT per rendering HTML
-- Il pannello destro usa il controllo WebBrowser nativo di Windows
-
-## Compilazione
-Aprire la soluzione in Visual Studio 2019 o superiore e compilare in modalità Release.
+Licenza MIT.

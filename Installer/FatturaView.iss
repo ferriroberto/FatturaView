@@ -2,12 +2,14 @@
 ;  FatturaView - Script di installazione Inno Setup
 ;  Applicazione: Visualizzatore Fatture Elettroniche
 ;  Autore: Roberto Ferri
-;  Versione: 1.3.5
 ; ===========================================================================
 
 #define AppName        "FatturaView"
 #define AppFullName    "FatturaView - Visualizzatore Fatture Elettroniche"
-#define AppVersion     "1.3.6"
+; La versione arriva da Build-Installer.ps1 o dal workflow (/DAppVersion=...)
+#ifndef AppVersion
+  #define AppVersion   "1.4.0"
+#endif
 #define AppPublisher   "Roberto Ferri"
 #define AppURL         "https://github.com/ferriroberto/FatturaView"
 #define AppExeName     "FatturaView.exe"
@@ -93,16 +95,10 @@ Source: "{#SourceDir}\Resources\*"; DestDir: "{app}\Resources"; Flags: ignorever
 ; Documentazione 
 Source: "{#SourceDir}\README.md";             DestDir: "{app}\Doc"; Flags: ignoreversion skipifsourcedoesntexist; Components: docs
 
-; Visual C++ 2022 Redistributable x64
-Source: "Redist\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Components: vcredist
-
 ; ===========================================================================
 ;  ESECUZIONE POST-INSTALLAZIONE
 ; ===========================================================================
 [Run]
-; Installa VC++ Redistributable silenziosamente se non già presente
-Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installazione Visual C++ Redistributable..."; Flags: waituntilterminated skipifdoesntexist; Check: not VCRedistInstalled; Components: vcredist
-
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram, {#AppName}}"; Flags: nowait postinstall skipifsilent
 
 ; Pulisci la cache delle icone di Windows per forzare il refresh
@@ -113,7 +109,6 @@ Filename: "ie4uinit.exe"; Parameters: "-show"; Flags: nowait runhidden; StatusMs
 ; ===========================================================================
 [Components]
 Name: "main";      Description: "Applicazione principale (obbligatorio)"; Types: full compact custom; Flags: fixed
-Name: "vcredist"; Description: "Microsoft Visual C++ Redistributable";  Types: full compact custom; Flags: fixed
 Name: "docs";      Description: "Documentazione (README, Guide)";         Types: full
 
 ; ===========================================================================
@@ -140,42 +135,3 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
-; ===========================================================================
-;  CODICE PASCAL - CONTROLLO VC++ REDISTRIBUTABLE
-; ===========================================================================
-[Code]
-// ---------------------------------------------------------------------------
-// Verifica se Visual C++ 2022 Redistributable x64 è già installato
-// ---------------------------------------------------------------------------
-function VCRedistInstalled(): Boolean;
-var
-  Version: String;
-begin
-  Result := RegQueryStringValue(
-    HKLM,
-    'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64',
-    'Version',
-    Version
-  );
-  // Verifica versione minima 14.30 (VS2022)
-  if Result then
-    Result := (CompareStr(Version, 'v14.30') >= 0);
-end;
-
-// ---------------------------------------------------------------------------
-// Prima dell'installazione: informa se il VC++ Redistributable verrà installato
-// ---------------------------------------------------------------------------
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-begin
-  Result := '';
-  if not VCRedistInstalled() then
-  begin
-    MsgBox(
-      'Visual C++ 2022 Redistributable (x64) non rilevato.' + #13#10
-      + #13#10
-      + 'Verrà installato automaticamente durante il setup.',
-      mbInformation,
-      MB_OK
-    );
-  end;
-end;

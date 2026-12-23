@@ -1,0 +1,77 @@
+﻿# Prova l'eseguibile con le fatture di esempio. Con -Finestra apre anche l'interfaccia e salva le schermate.
+param([Parameter(Mandatory)][string]$Exe, [string]$Uscita = "esito-prove", [switch]$Finestra)
+$ErrorActionPreference = "Stop"
+$Exe = (Resolve-Path $Exe).Path
+$fatture = Join-Path $PSScriptRoot "fatture"
+New-Item -ItemType Directory -Force $Uscita | Out-Null
+$Uscita = (Resolve-Path $Uscita).Path
+$script:errori = 0
+function Verifica([string]$cosa, [bool]$ok) {
+    if ($ok) { Write-Host "OK      $cosa" } else { Write-Host "ERRORE  $cosa" -ForegroundColor Red; $script:errori++ }
+}
+function Esegui([string[]]$a) {
+    $p = Start-Process $Exe -ArgumentList ($a | ForEach-Object { '"' + $_ + '"' }) -PassThru
+    if (-not $p.WaitForExit(240000)) { $p.Kill(); return -1 }
+    return $p.ExitCode
+}
+
+$e = Join-Path $Uscita "elenco.txt"
+Verifica "elenco: codice di uscita" ((Esegui @("--elenco", $e, $fatture)) -eq 0)
+$t = Get-Content $e -Encoding utf8
+$t | Write-Host
+Verifica "11 fatture"              (@($t -match '^FATTURA\t').Count -eq 11)
+Verifica "2 file illeggibili"      (@($t -match '^ILLEGGIBILE\trotto').Count -eq 2)
+Verifica "1 file ignorato"         ($t -contains "IGNORATI`t1")
+Verifica "importo dichiarato"      (@($t -match "\t12/A\t15/03/2026\t.*\t. 1\.220,00\tordinaria").Count -eq 1)
+Verifica "importo calcolato"       (@($t -match "\t2\t10/01/2026\t.*Bianchi Anna\t. 61,61\t").Count -eq 1)
+Verifica "ISO-8859-1 e namespace"  (@($t -match ("Societ" + [char]0xE0 + " " + [char]0xC0 + "ncora")).Count -eq 1)
+Verifica "P7M normale"             (@($t -match "\t77\t").Count -eq 1)
+Verifica "P7M blocchi/Base64/doppio" (@($t -match "\t78\t03/04/2026\t").Count -eq 3)
+Verifica "semplificata"            (@($t -match "\tS1\t.*12,50\tsemplificata").Count -eq 1)
+Verifica "nomi uguali negli ZIP"   (@($t -match "\t50[12]\t").Count -eq 2)
+Verifica "allegato PDF con estensione" (@($t -match "^ALLEGATO\tcopia\.pdf\t").Count -eq 1)
+Verifica "allegato senza percorso" ($t -match "^ALLEGATO\tlogo\.png\t")
+Verifica "allegato compresso"      ($t -contains "ALLEGATO`tnota.txt`t7")
+
+$pdf = Join-Path $Uscita "fatture di prova.pdf"
+Verifica "PDF: codice di uscita"   ((Esegui @("--pdf", $pdf, $fatture)) -eq 0)
+Verifica "PDF creato"              ((Test-Path $pdf) -and (Get-Item $pdf).Length -gt 20000)
+Verifica "file inesistente rifiutato" ((Esegui @("--elenco", $e, "C:\non\esiste.xml")) -eq 1)
+Verifica "nessun residuo in Temp"  (-not (Get-ChildItem $env:TEMP -Directory -Filter "FatturaView-*"))
+
+if ($Finestra) {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);}'
+    function Foto([string]$n) {
+        $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+        $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
+        $b.Save((Join-Path $Uscita "$n.png")); $g.Dispose(); $b.Dispose()
+    }
+    function Tasti([string]$k, [int]$ms = 1500) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds $ms }
+    function Clic([int]$x, [int]$y) { [W]::SetCursorPos($x, $y) | Out-Null; [W]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [W]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 1200 }
+
+    $p = Start-Process $Exe -PassThru; Start-Sleep 5; Foto "1-benvenuto"; $p.CloseMainWindow() | Out-Null; $p.WaitForExit(8000) | Out-Null
+    $p = Start-Process $Exe -ArgumentList "`"$fatture`"" -PassThru; Start-Sleep 6; Foto "2-avviso"
+    Tasti "{ENTER}" 1500
+    $p.Refresh(); [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+    Tasti "^f" 300; Tasti "12/A" 2500; Foto "3-ricerca-allegati"
+    Tasti "^a{DEL}" 1500; Tasti "^+a" 1000; Tasti "^1" 2500; Foto "4-spuntate-ministero"
+    Tasti "%{RIGHT}" 2000; Tasti "%{RIGHT}" 2500; Foto "5-successiva"
+    Tasti "^s" 3000; Foto "6-salva-pdf"
+    $dest = Join-Path $Uscita "dalla finestra.pdf"
+    [System.Windows.Forms.Clipboard]::SetText($dest); Tasti "^a^v" 500; Tasti "{ENTER}" 1500; Foto "7-avanzamento"
+    for ($i = 0; $i -lt 60 -and -not (Test-Path $dest); $i++) { Start-Sleep 1 }
+    Start-Sleep 4; Foto "8-pdf-aperto"
+    Verifica "PDF dalla finestra" ((Test-Path $dest) -and (Get-Item $dest).Length -gt 20000)
+    Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+    $p.Refresh(); [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
+    Tasti "^p" 12000; Foto "9-stampa"
+    Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Verifica "programma ancora attivo" (-not $p.HasExited)
+    $p.CloseMainWindow() | Out-Null
+    Verifica "chiusura regolare" ($p.WaitForExit(10000) -and $p.ExitCode -eq 0)
+    if (-not $p.HasExited) { $p.Kill() }
+}
+if ($script:errori) { Write-Host "$($script:errori) prove non riuscite" -ForegroundColor Red; exit 1 }
+Write-Host "Tutte le prove riuscite" -ForegroundColor Green

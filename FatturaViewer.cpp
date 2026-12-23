@@ -70,10 +70,9 @@ public:
             {
                 std::wstring url(bstrURL);
                 bool isHttp       = (url.rfind(L"http", 0) == 0);
-                bool isAttachment = (url.rfind(L"fvatt://", 0) == 0);
                 bool isAppCmd     = (url.rfind(L"app://", 0) == 0);
 
-                if (isHttp || isAttachment || isAppCmd)
+                if (isHttp || isAppCmd)
                 {
                     VARIANT* pCancel = &pParams->rgvarg[0];
                     if (pCancel->vt == (VT_BOOL | VT_BYREF) && pCancel->pboolVal)
@@ -88,32 +87,16 @@ public:
                         HWND hMain = GetAncestor(m_hParent, GA_ROOT);
                         if (cmd == L"open-file")
                             PostMessage(hMain, WM_COMMAND, IDM_OPEN_ZIP, 0);
+                        else if (cmd == L"open-folder")
+                            PostMessage(hMain, WM_COMMAND, IDM_APRI_CARTELLA, 0);
+                        else if (cmd.rfind(L"allegato-apri-", 0) == 0)
+                            PostMessage(hMain, WM_APP_ALLEGATO, 0, (LPARAM)wcstoul(cmd.c_str() + 14, nullptr, 10));
+                        else if (cmd.rfind(L"allegato-salva-", 0) == 0)
+                            PostMessage(hMain, WM_APP_ALLEGATO, 1, (LPARAM)wcstoul(cmd.c_str() + 15, nullptr, 10));
                         else if (cmd == L"select-stylesheet")
                             PostMessage(hMain, WM_COMMAND, IDM_SETTINGS_SELECT_STYLESHEET, 0);
                         else if (cmd == L"print-selected")
-                            PostMessage(hMain, WM_COMMAND, IDM_PRINT_SELECTED, 0);
-                    }
-                    else if (isAttachment)
-                    {
-                        // fvatt:///C:/path/to/file  ->  C:\path\to\file
-                        std::wstring path = url.substr(8); // salta "fvatt://"
-                        while (!path.empty() && path[0] == L'/')
-                            path = path.substr(1);
-                        std::wstring decoded;
-                        for (size_t j = 0; j < path.size(); j++)
-                        {
-                            if (path[j] == L'%' && j + 2 < path.size())
-                            {
-                                wchar_t hex[3] = { path[j + 1], path[j + 2], L'\0' };
-                                decoded += (wchar_t)wcstol(hex, nullptr, 16);
-                                j += 2;
-                            }
-                            else if (path[j] == L'/')
-                                decoded += L'\\';
-                            else
-                                decoded += path[j];
-                        }
-                        ShellExecuteW(m_hParent, L"open", decoded.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                            PostMessage(hMain, WM_COMMAND, IDM_PDF_UNICO, 0);
                     }
                     else
                     {
@@ -336,6 +319,8 @@ HWND FatturaViewer::CreateBrowserControl(HWND hParent, HINSTANCE hInst, int x, i
 
     // Configura il browser
     pData->pWebBrowser->put_Silent(VARIANT_TRUE);
+    // I file trascinati devono arrivare alla finestra principale, non essere aperti dal browser
+    pData->pWebBrowser->put_RegisterAsDropTarget(VARIANT_FALSE);
 
     SetWindowLongPtr(hContainer, GWLP_USERDATA, (LONG_PTR)pData);
 
@@ -627,14 +612,14 @@ std::wstring FatturaViewer::GetWelcomePageHTML()
     html += L"<div class=\"hd\">";
     html += L"<p class=\"s\">Visualizzatore Professionale Fatture Elettroniche PA</p>";
     html += L"<div class=\"bg\">";
-    html += L"<span class=\"b b1\">XML/ZIP</span>";
+    html += L"<span class=\"b b1\">XML/P7M/ZIP</span>";
     html += L"<span class=\"b b2\">XSLT</span>";
     html += L"<span class=\"b b3\">PDF</span>";
     html += L"</div></div>";
-    html += L"<a class=\"st\" href=\"app://open-file\"><div class=\"n\">1</div><div class=\"st-inner\"><b>Apri Archivio</b><span class=\"txt\">File - Apri archivio ZIP</span></div></a>";
-    html += L"<a class=\"st\" href=\"app://open-file\"><div class=\"n\">2</div><div class=\"st-inner\"><b>Seleziona Fattura</b><span class=\"txt\">Doppio click nella lista</span></div></a>";
-    html += L"<a class=\"st\" href=\"app://select-stylesheet\"><div class=\"n\">3</div><div class=\"st-inner\"><b>Applica Stile</b><span class=\"txt\">Ministero o Assosoftware</span></div></a>";
-    html += L"<a class=\"st\" href=\"app://print-selected\"><div class=\"n\">4</div><div class=\"st-inner\"><b>Stampa PDF</b><span class=\"txt\">File - Stampa fatture</span></div></a>";
+    html += L"<a class=\"st\" href=\"app://open-file\"><div class=\"n\">1</div><div class=\"st-inner\"><b>Apri le fatture</b><span class=\"txt\">File XML, P7M o ZIP: puoi anche trascinarli qui</span></div></a>";
+    html += L"<a class=\"st\" href=\"app://open-folder\"><div class=\"n\">2</div><div class=\"st-inner\"><b>Apri una cartella intera</b><span class=\"txt\">Comprese le sottocartelle</span></div></a>";
+    html += L"<a class=\"st\" href=\"app://select-stylesheet\"><div class=\"n\">3</div><div class=\"st-inner\"><b>Scegli lo stile</b><span class=\"txt\">Ministero o Assosoftware</span></div></a>";
+    html += L"<a class=\"st\" href=\"app://print-selected\"><div class=\"n\">4</div><div class=\"st-inner\"><b>Salva in PDF o stampa</b><span class=\"txt\">Spunta le fatture nell&#39;elenco</span></div></a>";
     html += L"<p class=\"ft\"><a href=\"https://www.fatturaview.it\">www.fatturaview.it</a></p>";
     html += L"</div></td></tr></table></body></html>";
     return html;
