@@ -1,11 +1,12 @@
 Windows e Linux hanno ora le stesse funzioni e la stessa versione.
 
-### Novità per Windows
+### Novità per Windows (rispetto alla 1.3.6)
 - Apri una cartella intera o trascina file e cartelle nella finestra
 - Spunta le fatture da stampare o salvare; ordina per fornitore, data, numero, importo o cliente
 - Salva un PDF unico oppure un PDF per ogni fattura, scegliendo dove
 - Stampa diretta con scelta della stampante
 - Salva tutti gli allegati insieme
+- Usa fogli di stile propri e configura la firma dei PDF dal menu Strumenti
 - Legge fatture semplificate, P7M firmati più volte e ZIP dentro altri ZIP
 - Scorciatoie da tastiera
 

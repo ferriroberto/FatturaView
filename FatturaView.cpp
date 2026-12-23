@@ -151,6 +151,7 @@ static int          FatturaDellaRiga(int riga);
 static void         DisegnaRigaFattura(const DRAWITEMSTRUCT* d, const FatturaInfo& f);
 static LRESULT CALLBACK ElencoProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
 static void         SpuntaTutte(bool si);
+static std::wstring DialogoFoglio(HWND hWnd);
 static void         Sposta(int passo);
 static void         ImpostaZoom(int livello);
 static void         OnDropFiles(HWND hWnd, HDROP drop);
@@ -779,10 +780,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 Sposta(1);
                 break;
             case IDM_ZOOM_IN:
-                ImpostaZoom(g_zoomLevel + 25);
+                ImpostaZoom(g_zoomLevel + 10);
                 break;
             case IDM_ZOOM_OUT:
-                ImpostaZoom(g_zoomLevel - 25);
+                ImpostaZoom(g_zoomLevel - 10);
                 break;
             case IDM_ZOOM_NORMALE:
                 ImpostaZoom(100);
@@ -811,6 +812,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             case IDM_SPUNTA_NESSUNA:
                 SpuntaTutte(false);
                 break;
+            case IDM_PDF_SIGN_CONFIG:
+                DialogBox(hInst, MAKEINTRESOURCE(IDD_PDF_SIGN_CONFIG), hWnd, PdfSignConfigDialog);
+                break;
             case IDM_CERCA:
                 SetFocus(g_hSearchEdit);
                 SendMessage(g_hSearchEdit, EM_SETSEL, 0, -1);
@@ -821,8 +825,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 break;
             case IDM_SETTINGS_SELECT_STYLESHEET:
             {
-                if (DialogBox(hInst, MAKEINTRESOURCE(IDD_STYLESHEET_SELECTOR), hWnd, StylesheetSelector) == IDOK)
+                const std::wstring foglio = DialogoFoglio(hWnd);
+                if (!foglio.empty())
+                {
+                    g_lastXsltPath = foglio;
+                    SaveStylesheetPreference(foglio);
                     MostraFattura(g_corrente);
+                }
                 break;
             }
             case IDC_SEARCH_EDIT:
@@ -1376,6 +1385,7 @@ std::wstring OpenFileDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title)
 static const GUID GUID_APRI     = { 0x5a1f0b61, 0x3c1e, 0x4b8e, { 0x9d, 0x11, 0x20, 0x6c, 0x4f, 0x1a, 0x77, 0x01 } };
 static const GUID GUID_PDF      = { 0x5a1f0b61, 0x3c1e, 0x4b8e, { 0x9d, 0x11, 0x20, 0x6c, 0x4f, 0x1a, 0x77, 0x02 } };
 static const GUID GUID_ALLEGATI = { 0x5a1f0b61, 0x3c1e, 0x4b8e, { 0x9d, 0x11, 0x20, 0x6c, 0x4f, 0x1a, 0x77, 0x03 } };
+static const GUID GUID_FOGLIO   = { 0x5a1f0b61, 0x3c1e, 0x4b8e, { 0x9d, 0x11, 0x20, 0x6c, 0x4f, 0x1a, 0x77, 0x04 } };
 
 static std::wstring PercorsoDi(IShellItem* item)
 {
@@ -1416,6 +1426,27 @@ static std::vector<std::wstring> DialogoApri(HWND hWnd, const wchar_t* titolo, b
             if (std::wstring p = PercorsoDi(it.Get()); !p.empty()) out.push_back(p);
     }
     return out;
+}
+
+// Foglio di stile scelto dall'utente, a partire da quelli forniti con il programma
+static std::wstring DialogoFoglio(HWND hWnd)
+{
+    Com<IFileOpenDialog> d;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(d.Out())))) return L"";
+    d->SetClientGuid(GUID_FOGLIO);
+    d->SetTitle(L"Seleziona foglio di stile");
+    const COMDLG_FILTERSPEC filtri[] = { { L"Fogli di stile (XSL, XSLT)", L"*.xsl;*.xslt" }, { L"Tutti i file", L"*.*" } };
+    d->SetFileTypes(2, filtri);
+    DWORD opt = 0;
+    d->GetOptions(&opt);
+    d->SetOptions(opt | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    wchar_t dir[MAX_PATH];
+    Com<IShellItem> cartella, it;
+    if (GetFullPathNameW(GetResourcesPath().c_str(), MAX_PATH, dir, NULL) &&
+        SUCCEEDED(SHCreateItemFromParsingName(dir, NULL, IID_PPV_ARGS(cartella.Out()))))
+        d->SetDefaultFolder(cartella.Get());
+    if (FAILED(d->Show(hWnd)) || FAILED(d->GetResult(it.Out()))) return L"";
+    return PercorsoDi(it.Get());
 }
 
 static std::wstring DialogoSalva(HWND hWnd, const wchar_t* titolo, const std::wstring& nome, const GUID& memoria)
@@ -2642,6 +2673,10 @@ HWND CreateToolbar(HWND hParent, HINSTANCE hInst)
     HICON hIconAll = CreateDocumentBadgeIcon(iconSize, RGB(100, 116, 139), L"+");
     if (hIconAll) { ImageList_AddIcon(hImageList, hIconAll); DestroyIcon(hIconAll); }
 
+    // Indice 7: foglio di stile personalizzato
+    HICON hIconX = CreateDocumentBadgeIcon(iconSize, RGB(139, 92, 246), L"X");
+    if (hIconX) { ImageList_AddIcon(hImageList, hIconX); DestroyIcon(hIconX); }
+
     SendMessage(hToolbar, TB_SETIMAGELIST, 0, (LPARAM)hImageList);
     SendMessage(hToolbar, TB_SETBUTTONSIZE, 0, MAKELONG(48, 48));
 
@@ -2652,6 +2687,7 @@ HWND CreateToolbar(HWND hParent, HINSTANCE hInst)
         {0, 0, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0},
         {1, IDM_APPLY_MINISTERO, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Ministero"},
         {2, IDM_APPLY_ASSOSOFTWARE, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Assosoftware"},
+        {7, IDM_SETTINGS_SELECT_STYLESHEET, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Foglio..."},
         {0, 0, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0},
         {5, IDM_PRINT_SELECTED, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Stampa"},
         {3, IDM_PDF_UNICO, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Salva PDF"},

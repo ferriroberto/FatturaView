@@ -53,7 +53,7 @@ Questi certificati:
 ### 1. Accedere alle Impostazioni
 
 1. Apri FatturaView
-2. Vai su **Menu → Impostazioni → Configurazione firma PDF...**
+2. Vai su **Menu → Strumenti → Configurazione firma PDF...**
 
 ### 2. Configurare la Firma
 
@@ -80,7 +80,7 @@ Clicca su **"Salva"** per salvare le impostazioni.
 Una volta configurata la firma digitale:
 
 1. Seleziona una o più fatture dalla lista
-2. Clicca su **"Stampa fatture selezionate (PDF)"** dal menu File
+2. Clicca su **"Stampa fatture selezionate (PDF)"** dal menu Strumenti
 3. Il PDF verrà generato e **automaticamente firmato** digitalmente
 4. Il PDF firmato verrà aperto nel tuo lettore PDF predefinito
 
@@ -166,7 +166,7 @@ FatturaView usa **iTextSharp 5.5.13.3**, una libreria open source affidabile per
 
 Per disabilitare la firma digitale:
 
-1. Menu → **Impostazioni → Configurazione firma PDF...**
+1. Menu → **Strumenti → Configurazione firma PDF...**
 2. ❌ Deseleziona **"Abilita firma digitale automatica dei PDF"**
 3. Clicca su **"Salva"**
 

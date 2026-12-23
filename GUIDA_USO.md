@@ -26,6 +26,8 @@ Stampa, PDF e allegati riguardano le fatture spuntate; se non ce ne sono, quelle
 
 Gli allegati della fattura mostrata sono elencati in fondo: un clic li apre, "Salva con nome" li salva. Quelli che possono contenere programmi si possono solo salvare.
 
+Per firmare i PDF: **Strumenti > Configurazione firma PDF** (vedi GUIDA_FIRMA_DIGITALE.md).
+
 ## Aspetto
 
-Ministero (Ctrl+1), Assosoftware (Ctrl+2) o un altro foglio dal menu Visualizza. Zoom con Ctrl+Più, Ctrl+Meno e Ctrl+0.
+Ministero (Ctrl+1), Assosoftware (Ctrl+2) o un foglio proprio con il pulsante **Foglio**. Zoom con Ctrl+Più, Ctrl+Meno e Ctrl+0.

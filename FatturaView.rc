@@ -50,7 +50,7 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Salva tutti gli a&llegati...",           IDM_SALVA_ALLEGATI
         MENUITEM SEPARATOR
-        MENUITEM "&Esci",                                  IDM_EXIT
+        MENUITEM "&Esci\tCtrl+Q",                          IDM_EXIT
     END
     POPUP "   &Modifica"
     BEGIN
@@ -71,6 +71,10 @@ BEGIN
         MENUITEM "&Ingrandisci\tCtrl++",                   IDM_ZOOM_IN
         MENUITEM "&Rimpicciolisci\tCtrl+-",                IDM_ZOOM_OUT
         MENUITEM "Dimensione &normale\tCtrl+0",            IDM_ZOOM_NORMALE
+    END
+    POPUP "   &Strumenti"
+    BEGIN
+        MENUITEM "Configurazione &firma PDF...",           IDM_PDF_SIGN_CONFIG
     END
     POPUP "   &?"
     BEGIN
@@ -98,6 +102,7 @@ BEGIN
     "S",            IDM_PDF_SEPARATI,       VIRTKEY, CONTROL, SHIFT
     "A",            IDM_SPUNTA_TUTTE,       VIRTKEY, CONTROL, SHIFT
     "N",            IDM_SPUNTA_NESSUNA,     VIRTKEY, CONTROL, SHIFT
+    "Q",            IDM_EXIT,               VIRTKEY, CONTROL
     "F",            IDM_CERCA,              VIRTKEY, CONTROL
     "1",            IDM_APPLY_MINISTERO,    VIRTKEY, CONTROL
     "2",            IDM_APPLY_ASSOSOFTWARE, VIRTKEY, CONTROL
