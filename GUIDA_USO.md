@@ -47,10 +47,10 @@ Questo programma Windows consente di importare, leggere e visualizzare fatture e
 - Appare la finestra principale con una lista vuota
 
 ### Passo 2: Importare le fatture
-1. Menu **File → Apri archivio ZIP...**
-2. Selezionare il file ZIP contenente le fatture
-3. Attendere l'estrazione (messaggio di conferma)
-4. Le fatture appaiono nella lista
+1. Dal menu **File**, scegli **Apri file fattura...** per selezionare uno o più file ZIP, XML o P7M, oppure **Apri cartella...** per importare ricorsivamente i file supportati contenuti nella cartella e nelle sue sottocartelle
+2. Seleziona i file o la cartella da importare
+3. Attendere il completamento del caricamento
+4. Le fatture valide appaiono nella lista
 
 ### Passo 3: Selezionare una fattura
 - Click su una fattura nella lista per selezionarla

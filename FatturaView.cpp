@@ -9,6 +9,8 @@
 #include "AutoUpdater.h"
 #include <commdlg.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 #include <vector>
 #include <string>
 #include <algorithm>
@@ -82,7 +84,7 @@ HBRUSH g_hBrushDialogBg = NULL;                 // Brush sfondo dialog personali
 HBRUSH g_hBrushEditBg = NULL;                   // Brush sfondo edit/search personalizzato
 HFONT g_hFontSearch = NULL;                     // Font più grande per la barra di ricerca
 
-#define APP_VERSION L"1.3.7"
+#define APP_VERSION L"1.3.8"
 #define APP_AUTHOR L"Roberto Ferri"
 
 // Costanti per temi Windows 11 (alcune potrebbero non essere definite in vecchie versioni SDK)
@@ -121,7 +123,8 @@ INT_PTR CALLBACK    StylesheetSelector(HWND, UINT, WPARAM, LPARAM);
 INT_PTR CALLBACK    PdfSignConfigDialog(HWND, UINT, WPARAM, LPARAM);
 INT_PTR CALLBACK    LicenseDialogProc(HWND, UINT, WPARAM, LPARAM);
 void                OnOpenFile(HWND hWnd);
-void                OnOpenPaths(HWND hWnd, const std::vector<std::wstring>& paths);
+void                OnOpenFolder(HWND hWnd);
+void                OnOpenPaths(HWND hWnd, const std::vector<std::wstring>& paths, const std::wstring& sourceFolder = L"");
 void                OnApplyStylesheet(HWND hWnd);
 void                OnApplySpecificStylesheet(HWND hWnd, const std::wstring& keyword);
 void                OnSelectStylesheet(HWND hWnd);
@@ -136,6 +139,10 @@ std::wstring        FindEdgePath();
 std::wstring        ExtractBodyContent(const std::wstring& html);
 std::wstring        GetTempExtractionPath();
 std::wstring        OpenFileDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title);
+std::wstring        SelectFolderDialog(HWND hWnd);
+bool                CollectInvoiceFilesFromFolder(const std::wstring& folderPath, std::vector<std::wstring>& paths, DWORD& errorCode);
+std::wstring        GetInputDestinationPath(const std::wstring& path, const std::wstring& sourceFolder);
+bool                EnsureParentDirectory(HWND hWnd, const std::wstring& filePath);
 std::wstring        SelectStylesheetFile(HWND hWnd);
 std::wstring        SavePdfFileDialog(HWND hWnd);
 std::vector<std::wstring> OpenMultipleFilesDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title);
@@ -984,6 +991,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             case IDM_OPEN_ZIP:
                 OnOpenFile(hWnd);
                 break;
+            case IDM_OPEN_FOLDER:
+                OnOpenFolder(hWnd);
+                break;
             case IDM_PDF_SIGN_CONFIG:
                 DialogBox(hInst, MAKEINTRESOURCE(IDD_PDF_SIGN_CONFIG), hWnd, PdfSignConfigDialog);
                 break;
@@ -1625,6 +1635,128 @@ std::wstring OpenFileDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title)
     return L"";
 }
 
+std::wstring SelectFolderDialog(HWND hWnd)
+{
+    IFileOpenDialog* dialog = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&dialog));
+    if (FAILED(hr) || !dialog)
+    {
+        MessageBoxW(hWnd, L"Impossibile aprire il selettore di cartelle.", L"Errore", MB_OK | MB_ICONERROR);
+        return {};
+    }
+
+    DWORD options = 0;
+    hr = dialog->GetOptions(&options);
+    if (SUCCEEDED(hr))
+        hr = dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    if (SUCCEEDED(hr))
+        hr = dialog->SetTitle(L"Seleziona la cartella delle fatture");
+    if (SUCCEEDED(hr))
+        hr = dialog->Show(hWnd);
+
+    std::wstring folderPath;
+    if (SUCCEEDED(hr))
+    {
+        IShellItem* item = nullptr;
+        hr = dialog->GetResult(&item);
+        if (SUCCEEDED(hr) && item)
+        {
+            PWSTR path = nullptr;
+            hr = item->GetDisplayName(SIGDN_FILESYSPATH, &path);
+            if (SUCCEEDED(hr) && path)
+            {
+                folderPath = path;
+                CoTaskMemFree(path);
+            }
+            item->Release();
+        }
+    }
+
+    if (FAILED(hr) && hr != HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        MessageBoxW(hWnd, L"Errore durante la selezione della cartella.", L"Errore", MB_OK | MB_ICONERROR);
+
+    dialog->Release();
+    return folderPath;
+}
+
+bool CollectInvoiceFilesFromFolder(const std::wstring& folderPath,
+    std::vector<std::wstring>& paths, DWORD& errorCode)
+{
+    std::wstring searchPath = folderPath;
+    if (!searchPath.empty() && searchPath.back() != L'\\' && searchPath.back() != L'/')
+        searchPath += L'\\';
+    searchPath += L"*";
+
+    WIN32_FIND_DATAW data = {};
+    HANDLE findHandle = FindFirstFileW(searchPath.c_str(), &data);
+    if (findHandle == INVALID_HANDLE_VALUE)
+    {
+        errorCode = GetLastError();
+        return false;
+    }
+
+    bool success = true;
+    const std::wstring basePath = searchPath.substr(0, searchPath.size() - 1);
+    do
+    {
+        if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0)
+            continue;
+
+        const std::wstring fullPath = basePath + data.cFileName;
+        if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        {
+            if (!(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+                && !CollectInvoiceFilesFromFolder(fullPath, paths, errorCode))
+                success = false;
+            continue;
+        }
+
+        const wchar_t* extension = wcsrchr(data.cFileName, L'.');
+        if (extension && (_wcsicmp(extension, L".zip") == 0
+            || _wcsicmp(extension, L".xml") == 0 || _wcsicmp(extension, L".p7m") == 0))
+            paths.push_back(fullPath);
+    } while (FindNextFileW(findHandle, &data));
+
+    const DWORD findError = GetLastError();
+    FindClose(findHandle);
+    if (findError != ERROR_NO_MORE_FILES)
+    {
+        if (success)
+            errorCode = findError;
+        success = false;
+    }
+    return success;
+}
+
+std::wstring GetInputDestinationPath(const std::wstring& path, const std::wstring& sourceFolder)
+{
+    if (!sourceFolder.empty())
+    {
+        std::wstring rootPath = sourceFolder;
+        if (rootPath.back() != L'\\' && rootPath.back() != L'/')
+            rootPath += L'\\';
+        if (path.size() >= rootPath.size()
+            && _wcsnicmp(path.c_str(), rootPath.c_str(), rootPath.size()) == 0)
+            return g_extractPath + path.substr(rootPath.size());
+    }
+
+    const size_t lastSlash = path.find_last_of(L"\\/");
+    const std::wstring fileName = lastSlash != std::wstring::npos ? path.substr(lastSlash + 1) : path;
+    return g_extractPath + fileName;
+}
+
+bool EnsureParentDirectory(HWND hWnd, const std::wstring& filePath)
+{
+    const size_t lastSlash = filePath.find_last_of(L"\\/");
+    if (lastSlash == std::wstring::npos)
+        return true;
+
+    const std::wstring parentPath = filePath.substr(0, lastSlash);
+    const int result = SHCreateDirectoryExW(hWnd, parentPath.c_str(), nullptr);
+    return result == ERROR_SUCCESS || result == ERROR_ALREADY_EXISTS || result == ERROR_FILE_EXISTS;
+}
+
 std::wstring SelectStylesheetFile(HWND hWnd)
 {
     std::vector<WCHAR> path(32768, L'\0');
@@ -1746,7 +1878,7 @@ void ClearFolderContents(const std::wstring& folderPath)
     FindClose(hFind);
 }
 
-void OnOpenPaths(HWND hWnd, const std::vector<std::wstring>& paths)
+void OnOpenPaths(HWND hWnd, const std::vector<std::wstring>& paths, const std::wstring& sourceFolder)
 {
     if (paths.empty())
         return;
@@ -1825,6 +1957,8 @@ void OnOpenPaths(HWND hWnd, const std::vector<std::wstring>& paths)
             std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
         }
 
+        const std::wstring destinationPath = GetInputDestinationPath(path, sourceFolder);
+
         if (ext == L".zip")
         {
             if (g_hStatusBar)
@@ -1834,7 +1968,19 @@ void OnOpenPaths(HWND hWnd, const std::vector<std::wstring>& paths)
             }
             if (g_hBrowserWnd)
                 FatturaViewer::ShowNotification(g_hBrowserWnd, L"Estrazione archivio ZIP...", L"info");
-            if (g_pParser->ExtractZipFile(path, g_extractPath))
+
+            std::wstring zipExtractPath = g_extractPath;
+            if (!sourceFolder.empty())
+            {
+                zipExtractPath = destinationPath.substr(0, destinationPath.find_last_of(L'.'));
+                if (!EnsureParentDirectory(hWnd, zipExtractPath + L"\\placeholder"))
+                {
+                    errorCount++;
+                    continue;
+                }
+            }
+
+            if (g_pParser->ExtractZipFile(path, zipExtractPath))
                 successCount++;
             else
                 errorCount++;
@@ -1849,18 +1995,16 @@ void OnOpenPaths(HWND hWnd, const std::vector<std::wstring>& paths)
             if (g_hBrowserWnd)
                 FatturaViewer::ShowNotification(g_hBrowserWnd, L"Copia file P7M...", L"info");
 
-            size_t lastSlash = path.find_last_of(L"\\/");
-            std::wstring fileName = (lastSlash != std::wstring::npos) ? path.substr(lastSlash + 1) : path;
-            if (CopyFileW(path.c_str(), (g_extractPath + fileName).c_str(), FALSE))
+            if (EnsureParentDirectory(hWnd, destinationPath)
+                && CopyFileW(path.c_str(), destinationPath.c_str(), FALSE))
                 successCount++;
             else
                 errorCount++;
         }
         else // XML
         {
-            size_t lastSlash = path.find_last_of(L"\\/");
-            std::wstring fileName = (lastSlash != std::wstring::npos) ? path.substr(lastSlash + 1) : path;
-            if (CopyFileW(path.c_str(), (g_extractPath + fileName).c_str(), FALSE))
+            if (EnsureParentDirectory(hWnd, destinationPath)
+                && CopyFileW(path.c_str(), destinationPath.c_str(), FALSE))
                 successCount++;
             else
                 errorCount++;
@@ -1935,6 +2079,36 @@ void OnOpenFile(HWND hWnd)
         L"Apri file fattura (Ctrl+Click per selezione multipla)");
 
     OnOpenPaths(hWnd, paths);
+}
+
+void OnOpenFolder(HWND hWnd)
+{
+    const std::wstring folderPath = SelectFolderDialog(hWnd);
+    if (folderPath.empty())
+        return;
+
+    std::vector<std::wstring> paths;
+    DWORD errorCode = ERROR_SUCCESS;
+    if (!CollectInvoiceFilesFromFolder(folderPath, paths, errorCode))
+    {
+        std::wstring message = L"Impossibile leggere la cartella selezionata. Codice errore: "
+            + std::to_wstring(errorCode);
+        MessageBoxW(hWnd, message.c_str(), L"Errore apertura cartella", MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    if (paths.empty())
+    {
+        MessageBoxW(hWnd,
+            L"Nella cartella selezionata non sono stati trovati file ZIP, XML o P7M.",
+            L"Nessuna fattura trovata", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+
+    std::sort(paths.begin(), paths.end(), [](const std::wstring& left, const std::wstring& right) {
+        return _wcsicmp(left.c_str(), right.c_str()) < 0;
+    });
+    OnOpenPaths(hWnd, paths, folderPath);
 }
 
 void LoadFattureList(HWND hWnd)

@@ -19,10 +19,10 @@ Applicazione Windows per la visualizzazione di fatture elettroniche XML italiane
 
 ## Utilizzo
 
-### 1. Aprire un archivio ZIP
-- Menu: **File → Apri archivio ZIP...**
-- Selezionare il file ZIP contenente le fatture elettroniche
-- Le fatture verranno estratte e mostrate nella lista a sinistra
+### 1. Aprire fatture da file o cartella
+- Menu: **File → Apri file fattura...** per selezionare uno o più file ZIP, XML o P7M
+- Oppure **File → Apri cartella...** per cercare ricorsivamente file ZIP, XML e P7M nella cartella scelta e nelle sue sottocartelle
+- Le fatture valide vengono mostrate nella lista a sinistra
 
 ### 2. Visualizzare una fattura
 **Metodo 1 - Doppio click:**

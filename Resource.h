@@ -29,6 +29,7 @@
 #define IDM_SHOW_LICENSE          130
 #define IDD_LICENSE_DIALOG        140
 #define IDM_CHECK_UPDATES         131
+#define IDM_OPEN_FOLDER           132
 
 // Menu contestuale ListBox
 #define IDM_CONTEXT_PRINT_SELECTED  126

@@ -42,6 +42,7 @@ BEGIN
     POPUP "   &File"
     BEGIN
         MENUITEM "&Apri file fattura...", IDM_OPEN_ZIP
+        MENUITEM "Apri &cartella...", IDM_OPEN_FOLDER
         MENUITEM SEPARATOR
         MENUITEM "&Esci", IDM_EXIT
     END
