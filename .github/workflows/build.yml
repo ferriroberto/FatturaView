@@ -94,6 +94,22 @@ jobs:
         shell: pwsh
         run: ./prove/Prova-Windows.ps1 -Exe x64/Release/FatturaView.exe -Uscita esito-prove -Finestra
 
+      - name: Schermate nel registro (temporaneo)
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem esito-prove/*.png | ForEach-Object {
+            $i = [System.Drawing.Image]::FromFile($_.FullName)
+            $c = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+            $q = New-Object System.Drawing.Imaging.EncoderParameters 1
+            $q.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 55L
+            $m = New-Object System.IO.MemoryStream; $i.Save($m, $c, $q)
+            $b = [Convert]::ToBase64String($m.ToArray())
+            Write-Host "FOTO $($_.BaseName)"
+            for ($k = 0; $k -lt $b.Length; $k += 4000) { Write-Host "DATI $($b.Substring($k, [Math]::Min(4000, $b.Length - $k)))" }
+          }
+
       - name: Carica esito delle prove
         if: always()
         uses: actions/upload-artifact@v4

@@ -30,7 +30,7 @@ Verifica "P7M blocchi/Base64/doppio" (@($t -match "\t78\t03/04/2026\t").Count -e
 Verifica "semplificata"            (@($t -match "\tS1\t.*12,50\tsemplificata").Count -eq 1)
 Verifica "nomi uguali negli ZIP"   (@($t -match "\t50[12]\t").Count -eq 2)
 Verifica "allegato PDF con estensione" (@($t -match "^ALLEGATO\tcopia\.pdf\t").Count -eq 1)
-Verifica "allegato senza percorso" ($t -match "^ALLEGATO\tlogo\.png\t")
+Verifica "allegato senza percorso" (@($t -match "^ALLEGATO\tlogo\.png\t").Count -eq 1)
 Verifica "allegato compresso"      ($t -contains "ALLEGATO`tnota.txt`t7")
 
 $pdf = Join-Path $Uscita "fatture di prova.pdf"
