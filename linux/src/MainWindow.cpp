@@ -1,24 +1,18 @@
 #include "MainWindow.h"
+#include "Aggiornamenti.h"
 #include "WebSicuro.h"
 
 #include <QtWidgets>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QPageLayout>
 #include <QPrintDialog>
 #include <QPrinter>
 #include <QWebEngineView>
-#include <QVersionNumber>
 
 #include <algorithm>
 
 namespace {
 
 const char* URL_SITO     = "https://www.fatturaview.it";
-const char* URL_RELEASE  = "https://github.com/ferriroberto/FatturaView/releases/latest";
-const char* URL_API      = "https://api.github.com/repos/ferriroberto/FatturaView/releases/latest";
 constexpr int RUOLO_INDICE = Qt::UserRole;      // indice in m_fatture, -1 = intestazione
 constexpr int RUOLO_CERCA  = Qt::UserRole + 1;
 
@@ -75,6 +69,7 @@ MainWindow::MainWindow(QWidget* parent)
     m_foglio = s.value("foglio", "asso").toString();
     m_zoom   = s.value("zoom", 100).toInt();
 
+    m_aggiornamenti = new Aggiornamenti(this);
     creaAzioni();
     creaCentro();
     creaBarraStato();
@@ -175,7 +170,7 @@ void MainWindow::creaAzioni()
                    az("", "Dimensione &normale", [this] { impostaZoom(100); }, QKeySequence("Ctrl+0"))});
 
     m = menuBar()->addMenu("&?");
-    m->addAction(az("", "&Controlla aggiornamenti...", [this] { controllaAggiornamenti(); }));
+    m->addAction(az("", "&Controlla aggiornamenti...", [this] { controllaAggiornamenti(false); }));
     m->addSeparator();
     m->addAction(az("", "&Informazioni su FatturaView", [this] { informazioni(); }));
     m->addAction(az("", "&Licenza", [this] { licenza(); }));
@@ -918,32 +913,9 @@ void MainWindow::apriAllegato(const Allegato& a)
 // ---------------------------------------------------------------------------
 // Aiuto
 // ---------------------------------------------------------------------------
-void MainWindow::controllaAggiornamenti()
+void MainWindow::controllaAggiornamenti(bool automatico)
 {
-    auto* nam = new QNetworkAccessManager(this);
-    QNetworkRequest r{QUrl(URL_API)};
-    r.setHeader(QNetworkRequest::UserAgentHeader, "FatturaView-Linux");
-    r.setTransferTimeout(10000);
-    QNetworkReply* rep = nam->get(r);
-    statusBar()->showMessage("Controllo aggiornamenti…");
-    connect(rep, &QNetworkReply::finished, this, [this, rep, nam] {
-        nam->deleteLater();
-        statusBar()->clearMessage();
-        QString tag = QJsonDocument::fromJson(rep->readAll()).object()["tag_name"].toString();
-        if (tag.startsWith('v')) tag.remove(0, 1);
-        const auto nuova = QVersionNumber::fromString(tag);
-        if (nuova.isNull())
-        {
-            QMessageBox::warning(this, "Aggiornamenti", QString("Controllo non riuscito. Puoi verificare a mano su<br>"
-                                 "<a href=\"%1\">%1</a>").arg(URL_RELEASE));
-            return;
-        }
-        if (nuova <= QVersionNumber::fromString(QApplication::applicationVersion()))
-            QMessageBox::information(this, "Aggiornamenti", "Hai già la versione più recente.");
-        else if (QMessageBox::question(this, "Aggiornamenti",
-                     QString("È disponibile la versione %1. Vuoi aprire la pagina di download?").arg(tag)) == QMessageBox::Yes)
-            QDesktopServices::openUrl(QUrl(URL_RELEASE));
-    });
+    m_aggiornamenti->controlla(automatico);
 }
 
 void MainWindow::informazioni()
@@ -953,7 +925,7 @@ void MainWindow::informazioni()
     b.setIconPixmap(QIcon(":/icona.png").pixmap(72, 72));
     b.setText(QString("<h3>FatturaView %1 per Linux</h3>Visualizzatore di fatture elettroniche (FatturaPA)<br><br>"
                       "Autore: Roberto Ferri<br>Copyright © 2026 Roberto Ferri<br><a href=\"%2\">www.fatturaview.it</a><br><br>"
-                      "<small>Funziona senza inviare dati in rete. La firma digitale dei file P7M non viene verificata.<br>"
+                      "<small>Le fatture non vengono mai inviate in rete. La firma digitale dei file P7M non viene verificata.<br>"
                       "Usa Qt %3 (LGPL v3), libxml2, libxslt, libzip e OpenSSL.</small>")
                   .arg(QApplication::applicationVersion(), URL_SITO, qVersion()));
     b.exec();

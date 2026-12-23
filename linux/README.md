@@ -23,6 +23,11 @@ Requisiti: PC a 64 bit (x86_64), glibc 2.35 o successiva.
 
 Da terminale: `fatturaview file.xml cartella/` oppure `fatturaview --pdf uscita.pdf cartella/`.
 
+## Aggiornamenti
+
+All'avvio il programma chiede a GitHub qual è l'ultima versione e, se è nuova, propone di installarla. Le fatture non vengono mai inviate.
+AppImage si aggiorna da sola se la sua cartella è scrivibile; per `.deb` e `.rpm` serve la password di amministratore.
+
 ## Compilazione
 
 ```bash

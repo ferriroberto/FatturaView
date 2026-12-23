@@ -5,6 +5,7 @@
 
 #include "FatturaParser.h"
 
+class Aggiornamenti;
 class QAction;
 class QComboBox;
 class QHBoxLayout;
@@ -25,6 +26,8 @@ public:
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
 
+    // "automatico": all'avvio, avvisa solo se c'è una versione nuova
+    void controllaAggiornamenti(bool automatico);
     void apriPercorsi(const QStringList& percorsi);
     // Esporta tutte le fatture caricate in un PDF e poi chiama "fine" (uso da riga di comando)
     void esportaTutto(const QString& pdf, const std::function<void(bool)>& fine);
@@ -64,7 +67,6 @@ private:
     void salvaAllegati();
     void apriAllegato(const Allegato& a);
 
-    void controllaAggiornamenti();
     void informazioni();
     void licenza();
 
@@ -88,6 +90,7 @@ private:
     int                            m_contaAllegati = 0;
     bool                           m_occupato = false;
 
+    Aggiornamenti*  m_aggiornamenti = nullptr;
     QSplitter*      m_splitter = nullptr;
     QLineEdit*      m_cerca = nullptr;
     QComboBox*      m_ordina = nullptr;

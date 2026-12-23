@@ -9,7 +9,8 @@ Visualizzatore gratuito di fatture elettroniche (FatturaPA) per Windows e Linux.
 - Cerca, ordina e raggruppa; caselle di spunta per scegliere le fatture
 - Stampa, salva un PDF unico o un PDF per fattura
 - Apre e salva gli allegati
-- Funziona senza inviare le fatture in rete. La firma dei P7M non viene verificata
+- Avvisa quando esce una versione nuova e la installa
+- Le fatture non vengono mai inviate in rete. La firma dei P7M non viene verificata
 
 Le istruzioni per l'uso sono in [GUIDA_USO.md](GUIDA_USO.md). Per la versione Linux vedi [linux/README.md](linux/README.md).
 
