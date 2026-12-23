@@ -3006,7 +3006,7 @@ HWND CreateToolbar(HWND hParent, HINSTANCE hInst)
 
     // Crea image list 32x32 con supporto alpha per icone moderne
     const int iconSize = 32;
-    HIMAGELIST hImageList = ImageList_Create(iconSize, iconSize, ILC_COLOR32 | ILC_MASK, 4, 0);
+    HIMAGELIST hImageList = ImageList_Create(iconSize, iconSize, ILC_COLOR32 | ILC_MASK, 5, 0);
 
     // Indice 0: Apri - icona cartella aperta dal sistema (Windows 10/11 nativa)
     SHSTOCKICONINFO sii = {};
@@ -3030,21 +3030,25 @@ HWND CreateToolbar(HWND hParent, HINSTANCE hInst)
     HICON hIconA = CreateDocumentBadgeIcon(iconSize, RGB(16, 185, 129), L"A");
     if (hIconA) { ImageList_AddIcon(hImageList, hIconA); DestroyIcon(hIconA); }
 
-    // Indice 3: Stampa PDF - badge amber/arancio con "PDF"
+    HICON hIconStyle = CreateDocumentBadgeIcon(iconSize, RGB(139, 92, 246), L"X");
+    if (hIconStyle) { ImageList_AddIcon(hImageList, hIconStyle); DestroyIcon(hIconStyle); }
+
+    // Indice 4: Stampa PDF - badge amber/arancio con "PDF"
     HICON hIconPdf = CreateBadgeIcon(iconSize, RGB(245, 158, 11), L"PDF");
     if (hIconPdf) { ImageList_AddIcon(hImageList, hIconPdf); DestroyIcon(hIconPdf); }
 
     SendMessage(hToolbar, TB_SETIMAGELIST, 0, (LPARAM)hImageList);
     SendMessage(hToolbar, TB_SETBUTTONSIZE, 0, MAKELONG(48, 48));
 
-    // Pulsanti con indici image list (0=Apri, 1=Ministero, 2=Assosoftware, 3=Stampa)
+    // Pulsanti con indici image list (0=Apri, 1=Ministero, 2=Assosoftware, 3=Foglio, 4=Stampa)
     TBBUTTON tbb[] = {
         {0, IDM_OPEN_ZIP, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Apri"},
         {0, 0, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0},
         {1, IDM_APPLY_MINISTERO, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Ministero"},
         {2, IDM_APPLY_ASSOSOFTWARE, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Assosoftware"},
+        {3, IDM_SETTINGS_SELECT_STYLESHEET, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Foglio..."},
         {0, 0, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0},
-        {3, IDM_PRINT_SELECTED, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Stampa PDF"},
+        {4, IDM_PRINT_SELECTED, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Stampa PDF"},
     };
 
     SendMessage(hToolbar, TB_ADDBUTTONS, sizeof(tbb) / sizeof(TBBUTTON), (LPARAM)&tbb);
