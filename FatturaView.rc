@@ -41,20 +41,40 @@ IDC_XMLREAD MENU
 BEGIN
     POPUP "   &File"
     BEGIN
-        MENUITEM "&Apri file fattura...",             IDM_OPEN_ZIP
+        MENUITEM "&Apri fatture...\tCtrl+O",               IDM_OPEN_ZIP
+        MENUITEM "Apri &cartella intera...\tCtrl+Maiusc+O", IDM_APRI_CARTELLA
         MENUITEM SEPARATOR
-        MENUITEM "Stampa fatture selezionate (PDF)", IDM_PRINT_SELECTED
+        MENUITEM "&Stampa...\tCtrl+P",                     IDM_PRINT_SELECTED
+        MENUITEM "Salva in un &PDF...\tCtrl+S",            IDM_PDF_UNICO
+        MENUITEM "Salva un PDF per &ogni fattura...\tCtrl+Maiusc+S", IDM_PDF_SEPARATI
         MENUITEM SEPARATOR
-        MENUITEM "&Esci",                           IDM_EXIT
+        MENUITEM "Salva tutti gli a&llegati...",           IDM_SALVA_ALLEGATI
+        MENUITEM SEPARATOR
+        MENUITEM "&Esci\tCtrl+Q",                          IDM_EXIT
+    END
+    POPUP "   &Modifica"
+    BEGIN
+        MENUITEM "&Spunta tutte\tCtrl+Maiusc+A",           IDM_SPUNTA_TUTTE
+        MENUITEM "&Togli tutte le spunte\tCtrl+Maiusc+N",  IDM_SPUNTA_NESSUNA
+        MENUITEM SEPARATOR
+        MENUITEM "&Cerca nell'elenco\tCtrl+F",             IDM_CERCA
     END
     POPUP "   &Visualizza"
     BEGIN
-        MENUITEM "Applica foglio stile &Ministero",     IDM_APPLY_MINISTERO
-        MENUITEM "Applica foglio stile &Assosoftware",  IDM_APPLY_ASSOSOFTWARE
+        MENUITEM "Foglio di stile &Ministero\tCtrl+1",     IDM_APPLY_MINISTERO
+        MENUITEM "Foglio di stile &Assosoftware\tCtrl+2",  IDM_APPLY_ASSOSOFTWARE
+        MENUITEM "&Seleziona foglio di stile...",          IDM_SETTINGS_SELECT_STYLESHEET
+        MENUITEM SEPARATOR
+        MENUITEM "Fattura &precedente\tAlt+Sinistra",      IDM_PREV_FATTURA
+        MENUITEM "Fattura s&uccessiva\tAlt+Destra",        IDM_NEXT_FATTURA
+        MENUITEM SEPARATOR
+        MENUITEM "&Ingrandisci\tCtrl++",                   IDM_ZOOM_IN
+        MENUITEM "&Rimpicciolisci\tCtrl+-",                IDM_ZOOM_OUT
+        MENUITEM "Dimensione &normale\tCtrl+0",            IDM_ZOOM_NORMALE
     END
-    POPUP "   &Impostazioni"
+    POPUP "   &Strumenti"
     BEGIN
-        MENUITEM "&Seleziona foglio di stile...", IDM_SETTINGS_SELECT_STYLESHEET
+        MENUITEM "Configurazione &firma PDF...",           IDM_PDF_SIGN_CONFIG
     END
     POPUP "   &?"
     BEGIN
@@ -75,6 +95,24 @@ IDC_XMLREAD ACCELERATORS
 BEGIN
     "?",            IDM_ABOUT,              ASCII,  ALT
     "/",            IDM_ABOUT,              ASCII,  ALT
+    "O",            IDM_OPEN_ZIP,           VIRTKEY, CONTROL
+    "O",            IDM_APRI_CARTELLA,      VIRTKEY, CONTROL, SHIFT
+    "P",            IDM_PRINT_SELECTED,     VIRTKEY, CONTROL
+    "S",            IDM_PDF_UNICO,          VIRTKEY, CONTROL
+    "S",            IDM_PDF_SEPARATI,       VIRTKEY, CONTROL, SHIFT
+    "A",            IDM_SPUNTA_TUTTE,       VIRTKEY, CONTROL, SHIFT
+    "N",            IDM_SPUNTA_NESSUNA,     VIRTKEY, CONTROL, SHIFT
+    "Q",            IDM_EXIT,               VIRTKEY, CONTROL
+    "F",            IDM_CERCA,              VIRTKEY, CONTROL
+    "1",            IDM_APPLY_MINISTERO,    VIRTKEY, CONTROL
+    "2",            IDM_APPLY_ASSOSOFTWARE, VIRTKEY, CONTROL
+    "0",            IDM_ZOOM_NORMALE,       VIRTKEY, CONTROL
+    VK_LEFT,        IDM_PREV_FATTURA,       VIRTKEY, ALT
+    VK_RIGHT,       IDM_NEXT_FATTURA,       VIRTKEY, ALT
+    VK_ADD,         IDM_ZOOM_IN,            VIRTKEY, CONTROL
+    VK_OEM_PLUS,    IDM_ZOOM_IN,            VIRTKEY, CONTROL
+    VK_SUBTRACT,    IDM_ZOOM_OUT,           VIRTKEY, CONTROL
+    VK_OEM_MINUS,   IDM_ZOOM_OUT,           VIRTKEY, CONTROL
 END
 
 

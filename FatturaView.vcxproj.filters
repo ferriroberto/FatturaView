@@ -36,6 +36,12 @@
     <ClInclude Include="FatturaView.h">
       <Filter>File di intestazione</Filter>
     </ClInclude>
+    <ClInclude Include="ArchivioZip.h">
+      <Filter>File di intestazione</Filter>
+    </ClInclude>
+    <ClInclude Include="Esportazione.h">
+      <Filter>File di intestazione</Filter>
+    </ClInclude>
     <ClInclude Include="AutoUpdater.h">
       <Filter>File di intestazione</Filter>
     </ClInclude>
@@ -51,6 +57,12 @@
       <Filter>File di origine</Filter>
     </ClCompile>
     <ClCompile Include="FatturaView.cpp">
+      <Filter>File di origine</Filter>
+    </ClCompile>
+    <ClCompile Include="ArchivioZip.cpp">
+      <Filter>File di origine</Filter>
+    </ClCompile>
+    <ClCompile Include="Esportazione.cpp">
       <Filter>File di origine</Filter>
     </ClCompile>
     <ClCompile Include="AutoUpdater.cpp">

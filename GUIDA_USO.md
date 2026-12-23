@@ -1,167 +1,33 @@
-# Guida all'uso del Lettore di Fatture Elettroniche
+# Guida all'uso (Windows)
 
-## Panoramica
-Questo programma Windows consente di importare, leggere e visualizzare fatture elettroniche italiane in formato XML (FatturaPA) applicando i fogli di stile XSLT ufficiali.
+## Aprire le fatture
 
-## Caratteristiche principali
+- **Apri** (Ctrl+O): uno o più file XML, P7M o ZIP
+- **Cartella** (Ctrl+Maiusc+O): tutte le fatture di una cartella e delle sottocartelle
+- Oppure trascina file e cartelle nella finestra
 
-### 1. Estrazione da archivi ZIP
-- Supporto nativo per file ZIP
-- Estrazione automatica in cartella temporanea
-- Gestione di archivi multipli
+I file che non si riescono a leggere vengono elencati alla fine, senza bloccare gli altri.
 
-### 2. Parsing XML
-- Utilizza MSXML 6.0 per il parsing
-- Supporto completo dello standard FatturaPA
-- Validazione automatica del formato
+## Trovare e scegliere
 
-### 3. Trasformazione XSLT
-- Applicazione di fogli di stile personalizzati
-- Due modalità di visualizzazione:
-  - **Ministero**: Foglio di stile ufficiale dell'Agenzia delle Entrate
-  - **Assosoftware**: Foglio di stile della comunità Assosoftware
+- Cerca per nome, numero, data o importo (Ctrl+F); ordina con la casella accanto
+- Un clic mostra la fattura; Alt+Sinistra e Alt+Destra passano alla precedente e alla successiva
+- La casella a sinistra, o la barra spaziatrice, spunta la fattura
+- Ctrl+Maiusc+A spunta tutte quelle visibili, Ctrl+Maiusc+N toglie le spunte
 
-### 4. Visualizzazione
-- Rendering HTML nel browser predefinito
-- Layout responsive
-- Stampa supportata
+Stampa, PDF e allegati riguardano le fatture spuntate; se non ce ne sono, quelle selezionate. Le fatture nascoste dalla ricerca sono escluse.
 
-## Download dei Fogli di Stile XSLT
+## Stampare e salvare
 
-### Foglio di stile Ministero dell'Economia
-1. Visita il sito ufficiale: https://www.fatturapa.gov.it/
-2. Sezione "Strumenti" → "Fogli di Stile"
-3. Scarica il file `fatturapa_v1.2.1.xsl` o versione più recente
-4. Salva in una cartella facilmente accessibile
+- **Stampa** (Ctrl+P): si apre la finestra di Edge per scegliere la stampante
+- **Salva PDF** (Ctrl+S): un solo PDF, con ogni fattura su una pagina nuova
+- **File > Salva un PDF per ogni fattura** (Ctrl+Maiusc+S)
+- **Allegati**: salva in una cartella tutti gli allegati delle fatture scelte
 
-### Foglio di stile Assosoftware
-1. Visita il repository GitHub: https://github.com/assosoftware/
-2. Cerca il progetto relativo ai fogli di stile FatturaPA
-3. Scarica il file XSLT più recente
-4. Salva nella stessa cartella del foglio ministeriale
+Gli allegati della fattura mostrata sono elencati in fondo: un clic li apre, "Salva con nome" li salva. Quelli che possono contenere programmi si possono solo salvare.
 
-## Workflow d'uso
+Per firmare i PDF: **Strumenti > Configurazione firma PDF** (vedi GUIDA_FIRMA_DIGITALE.md).
 
-### Passo 1: Avviare l'applicazione
-- Eseguire `xmlRead.exe`
-- Appare la finestra principale con una lista vuota
+## Aspetto
 
-### Passo 2: Importare le fatture
-1. Menu **File → Apri archivio ZIP...**
-2. Selezionare il file ZIP contenente le fatture
-3. Attendere l'estrazione (messaggio di conferma)
-4. Le fatture appaiono nella lista
-
-### Passo 3: Selezionare una fattura
-- Click su una fattura nella lista per selezionarla
-- Il nome del file viene evidenziato
-
-### Passo 4: Applicare un foglio di stile
-**Opzione A - Foglio Ministero:**
-1. Menu **Visualizza → Applica foglio stile Ministero**
-2. Selezionare il file `.xsl` del Ministero
-3. Il browser si apre con la fattura formattata
-
-**Opzione B - Foglio Assosoftware:**
-1. Menu **Visualizza → Applica foglio stile Assosoftware**
-2. Selezionare il file `.xsl` di Assosoftware
-3. Il browser si apre con la fattura formattata
-
-### Passo 5: Visualizzare e stampare
-- La fattura appare nel browser predefinito
-- Utilizzare **Ctrl+P** per stampare
-- Salvare come PDF se necessario
-
-## Formato delle Fatture Elettroniche
-
-### Standard FatturaPA
-Il formato XML deve rispettare lo schema ufficiale:
-- Namespace: `http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2`
-- Versioni supportate: 1.0, 1.1, 1.2, 1.2.1
-- Encoding: UTF-8
-
-### Struttura tipica
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<p:FatturaElettronica xmlns:p="...">
-  <FatturaElettronicaHeader>
-    <DatiTrasmissione>...</DatiTrasmissione>
-    <CedentePrestatore>...</CedentePrestatore>
-    <CessionarioCommittente>...</CessionarioCommittente>
-  </FatturaElettronicaHeader>
-  <FatturaElettronicaBody>
-    <DatiGenerali>...</DatiGenerali>
-    <DatiBeniServizi>...</DatiBeniServizi>
-  </FatturaElettronicaBody>
-</p:FatturaElettronica>
-```
-
-## Risoluzione problemi
-
-### Problema: "Errore durante l'estrazione del file ZIP"
-**Soluzione:**
-- Verificare che il file ZIP non sia corrotto
-- Controllare i permessi di scrittura sulla cartella temporanea
-- Eseguire come amministratore se necessario
-
-### Problema: "Errore nel caricamento del file XML"
-**Soluzione:**
-- Verificare che il file sia un XML valido
-- Controllare che rispetti lo schema FatturaPA
-- Aprire il file XML in un editor per verificare errori
-
-### Problema: "Errore durante l'applicazione del foglio di stile"
-**Soluzione:**
-- Verificare che il file XSLT sia valido
-- Controllare la compatibilità della versione XSLT
-- Provare con il foglio di stile di esempio incluso
-
-### Problema: Il browser non si apre
-**Soluzione:**
-- Impostare un browser predefinito in Windows
-- Verificare le associazioni dei file HTML
-- Aprire manualmente il file nella cartella temporanea
-
-## File temporanei
-
-### Posizione
-I file vengono estratti in:
-```
-%TEMP%\FattureElettroniche\
-```
-
-### Pulizia
-- I file rimangono fino alla chiusura dell'applicazione
-- Eliminare manualmente se necessario
-- Windows pulisce automaticamente la cartella TEMP periodicamente
-
-## Limitazioni note
-
-1. **Dimensione archivi**: Non testato con ZIP > 100MB
-2. **Numero fatture**: Ottimale fino a 50 fatture per ZIP
-3. **Browser**: Richiede Internet Explorer 11+ o Edge per alcune funzionalità
-4. **XSLT**: Solo versione 1.0 supportata nativamente
-
-## Estensioni future
-
-- [ ] Visualizzazione integrata (controllo browser embedded)
-- [ ] Esportazione massiva in PDF
-- [ ] Ricerca full-text nelle fatture
-- [ ] Validazione schema XML automatica
-- [ ] Supporto firma digitale (P7M)
-- [ ] Database locale per archiviazione
-
-## Supporto tecnico
-
-Per problemi o suggerimenti:
-- Verificare la documentazione ufficiale FatturaPA
-- Consultare il forum di Assosoftware
-- Controllare gli aggiornamenti del software
-
-## Licenza
-Questo software è fornito "così com'è" senza garanzie di alcun tipo.
-
-## Credits
-- MSXML 6.0: Microsoft Corporation
-- Standard FatturaPA: Agenzia delle Entrate
-- Fogli di stile: Ministero dell'Economia e Assosoftware
+Ministero (Ctrl+1), Assosoftware (Ctrl+2) o un foglio proprio con il pulsante **Foglio**. Zoom con Ctrl+Più, Ctrl+Meno e Ctrl+0.

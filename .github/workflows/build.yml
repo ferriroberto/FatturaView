@@ -1,11 +1,18 @@
-name: Build Linux (Qt6)
+name: Build e release
 
+# Ogni modifica viene compilata e provata su Linux e Windows.
+# Con un'etichetta vX.Y.Z si prepara anche la release, in bozza: gli utenti la vedono,
+# e l'aggiornamento automatico la propone, solo quando la bozza viene pubblicata.
 on:
   push:
     branches: [ develop, release/*, main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ develop, main ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-linux:
@@ -50,7 +57,7 @@ jobs:
         run: QT_ROOT="$QT_ROOT_DIR" linux/packaging/crea-pacchetti.sh linux/build/fatturaview dist/linux
 
       - name: Prova di avvio
-        run: QT_QPA_PLATFORM=offscreen dist/linux/*.AppImage --appimage-extract-and-run --pdf prova.pdf esempio_fattura_test.xml && test -s prova.pdf
+        run: QT_QPA_PLATFORM=offscreen dist/linux/*.AppImage --appimage-extract-and-run --pdf prova.pdf prove/fatture/IT0*.xml prove/fatture/*.zip && test -s prova.pdf
 
       - name: Carica pacchetti Linux
         uses: actions/upload-artifact@v4
@@ -60,7 +67,7 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
-  # Build Windows (opzionale — usa il .vcxproj esistente)
+  # Build Windows
   # ---------------------------------------------------------------------------
   build-windows:
     name: Build Windows x64
@@ -83,18 +90,68 @@ jobs:
             /m `
             /nologo
 
-      - name: Prepara pacchetto distribuibile
-        run: |
-          New-Item -ItemType Directory -Force -Path dist\windows
-          Copy-Item x64\Release\FatturaView.exe   dist\windows\
-          Copy-Item Resources                      dist\windows\Resources -Recurse
-          Copy-Item README.md                      dist\windows\
-          Copy-Item GUIDA_USO.md                   dist\windows\
-          Copy-Item TROUBLESHOOTING.md             dist\windows\
+      - name: Prove con le fatture di esempio
+        shell: pwsh
+        run: ./prove/Prova-Windows.ps1 -Exe x64/Release/FatturaView.exe -Uscita esito-prove -Finestra
 
-      - name: Carica artefatto Windows
+      - name: Carica esito delle prove
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prove-windows
+          path: esito-prove/
+          retention-days: 14
+
+      - name: Crea l'installer
+        shell: pwsh
+        run: |
+          $v = [regex]::Match((Get-Content FatturaView.cpp -Raw), '#define APP_VERSION L"([\d.]+)"').Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc "/DAppVersion=$v" "/O$PWD\dist\windows" Installer\FatturaView.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Prova dell'installer
+        shell: pwsh
+        run: |
+          $s = Get-Item dist/windows/*.exe
+          $p = Start-Process $s -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+          if ($p.ExitCode) { throw "Installazione non riuscita: $($p.ExitCode)" }
+          ./prove/Prova-Windows.ps1 -Exe "$env:ProgramFiles\FatturaView\FatturaView.exe" -Uscita esito-installato
+          Start-Process "$env:ProgramFiles\FatturaView\unins000.exe" -ArgumentList '/VERYSILENT','/NORESTART' -Wait
+          Start-Sleep 3
+          if (Test-Path "$env:ProgramFiles\FatturaView\FatturaView.exe") { throw "Disinstallazione non riuscita" }
+
+      - name: Carica l'installer Windows
         uses: actions/upload-artifact@v4
         with:
           name: FatturaView-Windows-x64
           path: dist/windows/
           retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  release:
+    name: Prepara la release in bozza
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build-linux, build-windows ]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: FatturaView-*-x64
+          path: pacchetti
+          merge-multiple: true
+      - name: Crea la bozza
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -q "APP_VERSION L\"$v\"" FatturaView.cpp || { echo "La versione nel codice Windows non è $v"; exit 1; }
+          grep -q "VERSION $v " linux/CMakeLists.txt || { echo "La versione nel codice Linux non è $v"; exit 1; }
+          ls -l pacchetti
+          test "$(ls pacchetti | wc -l)" = 4
+          { cat NOTE_RILASCIO.md; printf '\n### Codici SHA-256\n```\n'; (cd pacchetti && sha256sum *); echo '```'; } > note.md
+          gh release create "$GITHUB_REF_NAME" pacchetti/* --draft --title "FatturaView $GITHUB_REF_NAME" --notes-file note.md

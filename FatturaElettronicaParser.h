@@ -1,5 +1,7 @@
 #pragma once
 #include <windows.h>
+#include <functional>
+#include <map>
 #include <string>
 #include <vector>
 #include <msxml6.h>
@@ -7,99 +9,97 @@
 
 #pragma comment(lib, "msxml6.lib")
 
-// Struttura per memorizzare i dati principali di una fattura
+// Puntatore COM con rilascio automatico
+template <class T>
+class Com
+{
+public:
+    Com() = default;
+    Com(const Com& o) : p(o.p) { if (p) p->AddRef(); }
+    Com(Com&& o) noexcept : p(o.p) { o.p = nullptr; }
+    Com& operator=(Com o) noexcept { std::swap(p, o.p); return *this; }
+    ~Com() { if (p) p->Release(); }
+    T*  operator->() const { return p; }
+    T*  Get() const { return p; }
+    T** Out() { if (p) { p->Release(); p = nullptr; } return &p; }
+    explicit operator bool() const { return p != nullptr; }
+private:
+    T* p = nullptr;
+};
+
+// Dati riassuntivi di una fattura, mostrati nell'elenco
 struct FatturaInfo
 {
-    std::wstring filePath;              // Percorso completo del file XML
-    std::wstring cedenteDenominazione;  // Nome emittente/fornitore
-    std::wstring cessionarioDenominazione; // Nome cliente/committente
-    std::wstring numero;                // Numero fattura
-    std::wstring data;                  // Data fattura
-    std::wstring importoTotale;         // Importo totale
-    std::wstring tipoDocumento;         // Tipo documento (TD01, TD04, ecc.)
-    bool hasAllegati = false;           // Indica se la fattura ha allegati
+    std::wstring filePath;                   // XML leggibile (per P7M e ZIP è la copia temporanea)
+    std::wstring nomeOriginale;              // Nome del file di partenza
+    std::wstring cedenteDenominazione;       // Emittente/fornitore
+    std::wstring cessionarioDenominazione;   // Cliente/committente
+    std::wstring numero;
+    std::wstring data;                       // Formato ISO aaaa-mm-gg
+    std::wstring tipoDocumento;              // TD01, TD04, ecc.
+    std::wstring divisa;
+    double importo = 0;                      // Per i lotti è la somma dei documenti
+    bool   haImporto = false;
+    bool   semplificata = false;
+    int    documenti = 1;                    // Numero di FatturaElettronicaBody
+    int    allegati = 0;
+    bool   spuntata = false;                 // Casella di spunta nell'elenco
 
-    // Metodo per formattare la visualizzazione (numero e data prima, poi cessionario)
-    std::wstring GetDisplayText() const
-    {
-        // Se non abbiamo dati, mostra almeno il nome del file
-        if (numero.empty() && data.empty() && cessionarioDenominazione.empty())
-        {
-            size_t pos = filePath.find_last_of(L"\\");
-            return (pos != std::wstring::npos) ? filePath.substr(pos + 1) : filePath;
-        }
-
-        std::wstring text = L"  ";  // Indentazione per mostrare che è sotto un gruppo
-
-        // Prima: numero fattura
-        if (!numero.empty())
-            text += L"N. " + numero;
-
-        // Poi: data
-        if (!data.empty())
-        {
-            if (!numero.empty())
-                text += L" del ";
-            text += data;
-        }
-
-        // Poi: cessionario (cliente) - verrà reso in grassetto nel rendering
-        if (!cessionarioDenominazione.empty())
-        {
-            if (!numero.empty() || !data.empty())
-                text += L" | ";
-            text += cessionarioDenominazione;
-        }
-
-        // Infine: importo
-        if (!importoTotale.empty())
-            text += L" | \x20AC " + importoTotale;  // \x20AC = simbolo Euro
-
-        // Nota: non aggiungiamo simbolo graffetta nel testo di destra perché
-        // l'icona viene disegnata esplicitamente a sinistra nella ListBox.
-
-        return text;
-    }
+    std::wstring DataItaliana() const;       // gg/mm/aaaa
+    std::wstring ImportoItaliano() const;    // "€ 1.220,00" oppure "USD 1.220,00"
 };
 
-// Struttura per memorizzare i dati di un allegato di fattura
 struct AllegatoInfo
 {
-    std::wstring nomeAttachment;    // NomeAttachment
-    std::wstring descrizione;       // DescrizioneAttachment (opzionale)
-    std::wstring formato;           // FormatoAttachment (PDF, XML, ecc.)
-    std::wstring filePath;          // Percorso del file estratto su disco
+    std::wstring      nome;          // Nome di file già ripulito e con estensione
+    std::wstring      descrizione;
+    std::wstring      formato;
+    std::vector<BYTE> dati;
 };
 
-// NOTE: ExtractAttachments may be called with empty outputFolder to only detect attachments.
+struct EsitoCaricamento
+{
+    std::vector<FatturaInfo>  fatture;
+    std::vector<std::wstring> errori;       // File che non si riescono a leggere
+    int                       ignorati = 0; // XML validi che non sono fatture (metadati, notifiche SdI)
+};
+
+std::wstring NumeroItaliano(double valore);           // 1.220,00
+bool         LeggiFile(const std::wstring& percorso, std::vector<BYTE>& dati);
+bool         ScriviFile(const std::wstring& percorso, const void* dati, size_t lunghezza);
+std::wstring NomeFileSicuro(std::wstring nome);       // Toglie caratteri vietati e nomi riservati di Windows
 
 class FatturaElettronicaParser
 {
 public:
-    FatturaElettronicaParser();
+    // La cartella temporanea deve esistere e terminare con la barra
+    explicit FatturaElettronicaParser(const std::wstring& cartellaTemp);
     ~FatturaElettronicaParser();
+    FatturaElettronicaParser(const FatturaElettronicaParser&) = delete;
+    FatturaElettronicaParser& operator=(const FatturaElettronicaParser&) = delete;
 
-    bool ExtractZipFile(const std::wstring& zipPath, const std::wstring& extractPath);
-    bool LoadXmlFile(const std::wstring& xmlPath);
-    bool ApplyXsltTransform(const std::wstring& xsltPath, std::wstring& htmlOutput);
-    std::vector<std::wstring> GetXmlFilesFromFolder(const std::wstring& folderPath);
+    // Carica file .xml, .p7m, .zip e cartelle. "avanzamento" restituisce false per interrompere.
+    EsitoCaricamento Carica(const std::vector<std::wstring>& percorsi,
+                            const std::function<bool(size_t, size_t)>& avanzamento = {});
+    bool Trasforma(const std::wstring& xmlPath, const std::wstring& xsltPath, std::wstring& html);
+    std::vector<AllegatoInfo> EstraiAllegati(const std::wstring& xmlPath);
 
-    // Nuovi metodi per estrarre informazioni dalle fatture
-    bool ExtractFatturaInfo(const std::wstring& xmlPath, FatturaInfo& info);
-    std::vector<FatturaInfo> GetFattureInfoFromFolder(const std::wstring& folderPath);
-    bool IsFatturaPA(const std::wstring& xmlPath);
-    std::vector<AllegatoInfo> ExtractAttachments(const std::wstring& xmlPath, const std::wstring& outputFolder);
-    bool HasAttachments(const std::wstring& xmlPath);
+    static std::vector<BYTE> DecodificaP7M(std::vector<BYTE> dati);
 
 private:
-    IXMLDOMDocument2* m_pXmlDoc;
-    IXMLDOMDocument2* m_pXslDoc;
-    std::wstring m_lastTempXmlPath; // Traccia l'ultimo file temporaneo per la pulizia
+    typedef Com<IXMLDOMDocument2> Documento;
 
-    bool InitializeCOM();
-    void CleanupCOM();
-    std::wstring GetNodeText(IXMLDOMDocument2* pDoc, const std::wstring& xpath);
-    std::wstring DecodeP7M(const std::wstring& p7mPath);
-    bool LoadXmlFileIntoDoc(const std::wstring& xmlPath, IXMLDOMDocument2* pDoc);
+    Documento NuovoDocumento();
+    Documento CaricaXml(const std::vector<BYTE>& dati);
+    Documento ApriFattura(const std::vector<BYTE>& dati, bool* valido = nullptr);
+    Documento Normalizza(const Documento& doc, bool semplificata);
+    void CaricaFile(const std::wstring& percorso, const std::wstring& nome, EsitoCaricamento& esito);
+    void CaricaDati(const std::vector<BYTE>& dati, const std::wstring& percorso, const std::wstring& nome,
+                    EsitoCaricamento& esito, int livello);
+    std::wstring SalvaTemporaneo(const std::vector<BYTE>& dati);
+
+    std::wstring                      m_temp;
+    int                               m_contatore = 0;
+    bool                              m_comInizializzato = false;
+    std::map<std::wstring, Documento> m_fogli;   // Fogli di stile già caricati
 };
-

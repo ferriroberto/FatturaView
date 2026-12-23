@@ -7,12 +7,18 @@
 #include "FatturaViewer.h"
 #include "PdfSigner.h"
 #include "AutoUpdater.h"
+#include "Esportazione.h"
 #include <commdlg.h>
 #include <shellapi.h>
 #include <vector>
 #include <string>
 #include <algorithm>
-#include <optional>
+#include <numeric>
+#include <set>
+#include <sstream>
+#include <shlobj.h>
+#include <shobjidl.h>
+#include <shlwapi.h>
 #include <commctrl.h>
 #include <windowsx.h>  // Per GET_X_LPARAM e GET_Y_LPARAM
 #include <wincrypt.h>  // Per le funzioni di decodifica P7M
@@ -42,6 +48,7 @@ static std::wstring GetLastErrorAsString()
 
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "msimg32.lib")  // Per GradientFill
 
 #define MAX_LOADSTRING 100
@@ -51,12 +58,12 @@ static std::wstring GetLastErrorAsString()
 HINSTANCE hInst;                                // istanza corrente
 WCHAR szTitle[MAX_LOADSTRING];                  // Testo della barra del titolo
 WCHAR szWindowClass[MAX_LOADSTRING];            // nome della classe della finestra principale
-std::vector<std::wstring> g_xmlFiles;           // Lista dei file XML estratti
 std::vector<FatturaInfo> g_fattureInfo;         // Informazioni dettagliate delle fatture
 std::vector<int> g_listBoxToFatturaIndex;       // Mappa indice ListBox -> indice g_fattureInfo (-1 = intestazione)
-std::wstring g_currentXmlPath;                  // Percorso del file XML corrente
-std::vector<std::wstring> g_multipleHtmlFiles;  // File HTML delle fatture in navigazione
-int                 g_currentHtmlIndex = -1;    // Indice fattura corrente nella navigazione
+int                 g_corrente = -1;            // Fattura mostrata (indice in g_fattureInfo)
+std::vector<AllegatoInfo> g_allegati;           // Allegati della fattura mostrata
+std::vector<std::wstring> g_daAprire;           // File ricevuti all'avvio
+bool                g_occupato = false;         // Un'operazione lunga e' in corso
 std::wstring g_extractPath;                     // Percorso di estrazione
 std::wstring g_lastXsltPath;                    // Foglio di stile corrente
 std::wstring g_appPath;                         // Percorso della cartella dell'applicazione
@@ -76,13 +83,20 @@ int  g_zoomLevel = 100;                         // Livello zoom corrente (50-200
 #define SEARCH_BAR_HEIGHT 36                     // Altezza casella di ricerca (più visibile)
 HFONT g_hFontNormal = NULL;                     // Font normale per ListBox
 HFONT g_hFontBold = NULL;                       // Font grassetto per intestazioni
+HWND g_hOrdina = NULL;                          // Ordinamento dell'elenco
+HWND g_hRiepilogo = NULL;                       // Conteggi sotto l'elenco
+HFONT g_hFontEmoji = NULL;                      // Font per la graffetta degli allegati
 HWND g_hSearchEdit = NULL;                      // Casella di ricerca per filtrare le fatture
 std::wstring g_searchFilter;                    // Testo del filtro di ricerca corrente
 HBRUSH g_hBrushDialogBg = NULL;                 // Brush sfondo dialog personalizzato
 HBRUSH g_hBrushEditBg = NULL;                   // Brush sfondo edit/search personalizzato
 HFONT g_hFontSearch = NULL;                     // Font più grande per la barra di ricerca
 
-#define APP_VERSION L"1.3.6"
+#define LARGHEZZA_SPUNTA 40                     // Zona sensibile della casella di spunta
+#define LARGHEZZA_ORDINA 150
+#define ALTEZZA_RIEPILOGO 24
+
+#define APP_VERSION L"1.4.0"
 #define APP_AUTHOR L"Roberto Ferri"
 
 // Costanti per temi Windows 11 (alcune potrebbero non essere definite in vecchie versioni SDK)
@@ -122,20 +136,31 @@ INT_PTR CALLBACK    PdfSignConfigDialog(HWND, UINT, WPARAM, LPARAM);
 INT_PTR CALLBACK    LicenseDialogProc(HWND, UINT, WPARAM, LPARAM);
 void                OnOpenFile(HWND hWnd);
 void                OnOpenPaths(HWND hWnd, const std::vector<std::wstring>& paths);
-void                OnApplyStylesheet(HWND hWnd);
-void                OnApplySpecificStylesheet(HWND hWnd, const std::wstring& keyword);
-void                OnApplyStylesheetMultiple(HWND hWnd, const std::wstring& xsltPath, const std::vector<int>& indices);
-std::vector<int>    GetSelectedFattureIndices();
+void                OnOpenFolder(HWND hWnd);
+void                OnApplySpecificStylesheet(HWND hWnd, const std::wstring& nomeFile);
+void                OnStampa(HWND hWnd);
+void                OnSalvaPdfUnico(HWND hWnd);
+void                OnSalvaPdfSeparati(HWND hWnd);
+void                OnSalvaAllegati(HWND hWnd);
+void                RiempiElenco();
+void                AggiornaRiepilogo();
+void                MostraRiga(int riga);
+void                MostraFattura(int indice);
+std::vector<int>    FattureScelte();
+static int          FatturaDellaRiga(int riga);
+static void         DisegnaRigaFattura(const DRAWITEMSTRUCT* d, const FatturaInfo& f);
+static LRESULT CALLBACK ElencoProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+static void         SpuntaTutte(bool si);
+static std::wstring DialogoFoglio(HWND hWnd);
+static void         Sposta(int passo);
+static void         ImpostaZoom(int livello);
+static void         OnDropFiles(HWND hWnd, HDROP drop);
+static void         OnApriAllegato(HWND hWnd, size_t indice);
+static void         OnSalvaAllegato(HWND hWnd, size_t indice);
+static int          EseguiDaRigaDiComando(const std::vector<std::wstring>& argomenti);
 void                UpdateNavButtons();
-void                OnZoom(HWND hWnd, bool zoomIn);
-void                OnPrintToPDF(HWND hWnd);
-void                LoadFattureList(HWND hWnd);
-void                RefreshFattureListFiltered();
-std::wstring        FindEdgePath();
-std::wstring        ExtractBodyContent(const std::wstring& html);
 std::wstring        GetTempExtractionPath();
 std::wstring        OpenFileDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title);
-std::vector<std::wstring> OpenMultipleFilesDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title);
 HWND                CreateToolbar(HWND hParent, HINSTANCE hInst);
 std::wstring        GetApplicationPath();
 void                LoadStylesheetPreference();
@@ -155,9 +180,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     UNREFERENCED_PARAMETER(lpCmdLine);
 
     // Inizializza il parser
-    g_pParser = new FatturaElettronicaParser();
+    OleInitialize(NULL);
     g_extractPath = GetTempExtractionPath();
     g_appPath = GetApplicationPath();
+    g_pParser = new FatturaElettronicaParser(g_extractPath);
 
     // Pre-crea il file welcome direttamente in %TEMP% (non in g_extractPath che viene svuotata ad ogni apertura ZIP)
     {
@@ -171,20 +197,40 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 
 
 
-    // ListBox subclass is set later when the control is created
     // Carica la preferenza del foglio di stile
     LoadStylesheetPreference();
 
     // Inizializza Common Controls per la toolbar
     INITCOMMONCONTROLSEX icex;
     icex.dwSize = sizeof(INITCOMMONCONTROLSEX);
-    icex.dwICC = ICC_BAR_CLASSES;
+    icex.dwICC = ICC_BAR_CLASSES | ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_LINK_CLASS;
     InitCommonControlsEx(&icex);
 
     // Inizializzare le stringhe globali
     LoadStringW(hInstance, IDS_APP_TITLE, szTitle, MAX_LOADSTRING);
     LoadStringW(hInstance, IDC_XMLREAD, szWindowClass, MAX_LOADSTRING);
     MyRegisterClass(hInstance);
+
+    std::vector<std::wstring> argomenti;
+    {
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        for (int i = 1; argv && i < argc; i++) argomenti.push_back(argv[i]);
+        LocalFree(argv);
+    }
+    auto chiudi = [] {
+        delete g_pParser;
+        g_pParser = nullptr;
+        ClearFolderContents(g_extractPath);
+        RemoveDirectoryW(g_extractPath.c_str());
+        OleUninitialize();
+    };
+    if (!argomenti.empty() && (argomenti[0] == L"--pdf" || argomenti[0] == L"--elenco"))
+    {
+        const int esito = EseguiDaRigaDiComando(argomenti);
+        chiudi();
+        return esito;
+    }
 
     // Eseguire l'inizializzazione dall'applicazione:
     if (!InitInstance (hInstance, nCmdShow))
@@ -194,34 +240,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 
     HACCEL hAccelTable = LoadAccelerators(hInstance, MAKEINTRESOURCE(IDC_XMLREAD));
 
-    // Gestione della riga di comando (apertura file all'avvio)
-    int argc;
-    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (argv && argc > 1)
+    // File passati all'avvio (per esempio con "Apri con"): si aprono a finestra pronta
+    if (!argomenti.empty())
     {
-        std::vector<std::wstring> initialPaths;
-        for (int i = 1; i < argc; i++)
-        {
-            initialPaths.push_back(argv[i]);
-        }
-        LocalFree(argv);
-
-        // Esegui l'apertura tramite un messaggio posticipato per permettere alla finestra di terminare l'inizializzazione
-        struct ThreadParams { std::vector<std::wstring> paths; HWND hwnd; };
-        ThreadParams* p = new ThreadParams{ initialPaths, g_hMainWnd };
-
-        SetTimer(g_hMainWnd, 2, 500, [](HWND hwnd, UINT, UINT_PTR id, DWORD) {
-            KillTimer(hwnd, id);
-            // Non possiamo passare direttamente il vector, usiamo una variabile globale temporanea o emuliamo l'evento
-            // Per semplicità, richiamiamo OnOpenPaths con i percorsi iniziali (supponendo che esista)
-        });
-
-        // In alternativa, chiamiamo direttamente OnOpenPaths ma dopo InitInstance
-        OnOpenPaths(g_hMainWnd, initialPaths);
-    }
-    else if (argv)
-    {
-        LocalFree(argv);
+        g_daAprire = argomenti;
+        PostMessage(g_hMainWnd, WM_APP_APRI, 0, 0);
     }
 
     MSG msg;
@@ -229,19 +252,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     // Ciclo di messaggi principale:
     while (GetMessage(&msg, nullptr, 0, 0))
     {
-        if (!TranslateAccelerator(msg.hwnd, hAccelTable, &msg))
+        if (!TranslateAccelerator(g_hMainWnd, hAccelTable, &msg))
         {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         }
     }
 
-    // Cleanup
-    if (g_pParser)
-    {
-        delete g_pParser;
-        g_pParser = nullptr;
-    }
+    chiudi();
 
     return (int) msg.wParam;
 }
@@ -316,6 +334,12 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
       CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
       L"Segoe UI");
 
+   g_hFontEmoji = CreateFont(
+      16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+      L"Segoe UI Emoji");
+
    // Brush personalizzati per i controlli
    g_hBrushDialogBg = CreateSolidBrush(RGB(248, 250, 252));  // Slate 50
    g_hBrushEditBg = CreateSolidBrush(RGB(255, 255, 255));    // Bianco
@@ -343,7 +367,7 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
    if (g_hStatusBar)
    {
        // Configura le parti della status bar (3 sezioni)
-       int parts[] = { 300, 500, -1 };
+       int parts[] = { 570, 760, -1 };
        SendMessage(g_hStatusBar, SB_SETPARTS, 3, (LPARAM)parts);
 
        // Testo nelle sezioni
@@ -371,20 +395,33 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
    g_hSearchEdit = CreateWindowExW(0, L"EDIT", NULL,
       WS_CHILD | WS_VISIBLE | ES_LEFT | ES_AUTOHSCROLL,
       margin + 1, topOffset + 1,
-      leftPanelWidth - 2, SEARCH_BAR_HEIGHT - 2,
+      leftPanelWidth - LARGHEZZA_ORDINA - 10, SEARCH_BAR_HEIGHT - 2,
       hWnd, (HMENU)IDC_SEARCH_EDIT, hInstance, NULL);
    if (g_hSearchEdit)
    {
       if (g_hFontSearch)
           SendMessage(g_hSearchEdit, WM_SETFONT, (WPARAM)g_hFontSearch, TRUE);
-      SendMessage(g_hSearchEdit, EM_SETCUEBANNER, TRUE, (LPARAM)L"\U0001F50D  Cerca fattura (emittente, numero, cliente, importo...)");
+      SendMessage(g_hSearchEdit, EM_SETCUEBANNER, TRUE, (LPARAM)L"\U0001F50D  Cerca nome, numero, data, importo...");
    }
+
+   g_hOrdina = CreateWindowExW(0, L"COMBOBOX", NULL,
+      WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST,
+      margin + leftPanelWidth - LARGHEZZA_ORDINA, topOffset + 4, LARGHEZZA_ORDINA, 240,
+      hWnd, (HMENU)IDC_ORDINA, hInstance, NULL);
+   SendMessage(g_hOrdina, WM_SETFONT, (WPARAM)g_hFontNormal, TRUE);
+   for (const wchar_t* t : { L"Per fornitore", L"Per data", L"Per numero", L"Per importo", L"Per cliente" })
+       SendMessageW(g_hOrdina, CB_ADDSTRING, 0, (LPARAM)t);
+   SendMessage(g_hOrdina, CB_SETCURSEL, 0, 0);
+
+   g_hRiepilogo = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX,
+      margin, 0, leftPanelWidth, ALTEZZA_RIEPILOGO, hWnd, NULL, hInstance, NULL);
+   SendMessage(g_hRiepilogo, WM_SETFONT, (WPARAM)g_hFontNormal, TRUE);
 
    int listTopOffset = topOffset + SEARCH_BAR_HEIGHT + 4;
 
    // Crea una ListBox per mostrare le fatture (pannello sinistro) - stile web piatto
    g_hListBox = CreateWindowExW(0, L"LISTBOX", NULL,
-      WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY | LBS_EXTENDEDSEL | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS,
+      WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY | LBS_EXTENDEDSEL | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | WS_TABSTOP,
       margin + 1, listTopOffset + 1,
       leftPanelWidth - 2, 
       rcClient.bottom - listTopOffset - margin - statusHeight - 2,
@@ -392,35 +429,8 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
 
    // Per owner-draw variabile impostiamo altezza per singolo elemento dinamicamente
 
-   // Subclass the listbox to handle mouse wheel directly when cursor is over it
    if (g_hListBox)
-   {
-       // Use a static callback function for subclassing
-       SetWindowSubclass(g_hListBox, [](HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) -> LRESULT
-       {
-           switch (uMsg)
-           {
-               case WM_MOUSEWHEEL:
-               {
-                   int z = GET_WHEEL_DELTA_WPARAM(wParam);
-                   int lines = abs(z) / WHEEL_DELTA;
-                   if (lines < 1) lines = 1;
-                   WPARAM action = (z > 0) ? SB_LINEUP : SB_LINEDOWN;
-                   for (int i = 0; i < lines; ++i)
-                       SendMessage(hwnd, WM_VSCROLL, MAKELONG(action, 0), 0);
-                   return 0;
-               }
-               case WM_MOUSEMOVE:
-               {
-                   HWND fg = GetFocus();
-                   if (fg != hwnd)
-                       SetFocus(hwnd);
-                   break;
-               }
-           }
-           return DefSubclassProc(hwnd, uMsg, wParam, lParam);
-       }, 0, 0);
-   }
+       SetWindowSubclass(g_hListBox, ElencoProc, 0, 0);
 
    // Crea il controllo browser per visualizzazione (pannello destro, ridotto per la nav bar)
    int browserWidth = rcClient.right - leftPanelWidth - 3 * margin;
@@ -476,8 +486,12 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
        SetTimer(hWnd, 1, 100, NULL); // Timer ID 1, 100ms delay
    }
 
+   // Il trascinamento vale su tutta la finestra, elenco e anteprima compresi
+   DragAcceptFiles(hWnd, TRUE);
+
    // Applica tema moderno Windows 11
    ApplyModernWindowTheme(hWnd);
+   AggiornaRiepilogo();
 
    // Controlla aggiornamenti in background all'avvio
    AutoUpdater::CheckInBackground(hWnd, APP_VERSION);
@@ -509,283 +523,34 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
             if (pDIS->CtlID == IDC_LISTBOX_FATTURE)
             {
-                // Ottieni il testo dell'elemento
-                int textLen = (int)SendMessage(pDIS->hwndItem, LB_GETTEXTLEN, pDIS->itemID, 0);
+                if (pDIS->itemID == (UINT)-1)
+                    return TRUE;
+                const int indiceFattura = FatturaDellaRiga((int)pDIS->itemID);
+                if (indiceFattura >= 0 && indiceFattura < (int)g_fattureInfo.size())
+                {
+                    DisegnaRigaFattura(pDIS, g_fattureInfo[indiceFattura]);
+                    return TRUE;
+                }
+
+                // Intestazione del gruppo: sfumatura blu
+                const int textLen = (int)SendMessageW(pDIS->hwndItem, LB_GETTEXTLEN, pDIS->itemID, 0);
                 if (textLen == LB_ERR)
                     return TRUE;
-
                 std::wstring itemText(textLen + 1, L'\0');
-                SendMessage(pDIS->hwndItem, LB_GETTEXT, pDIS->itemID, (LPARAM)itemText.data());
-
-                // Determina se è un'intestazione (indice -1 nel mapping o inizia con ►)
-                bool isHeader = false;
-                bool isEmptyLine = itemText.empty() || itemText == L"";
-
-                if (pDIS->itemID < g_listBoxToFatturaIndex.size())
-                {
-                    int fatturaIndex = g_listBoxToFatturaIndex[pDIS->itemID];
-                    isHeader = (fatturaIndex == -1 && !isEmptyLine);
-                }
-
-                // Colori moderni
-                COLORREF clrBackground;
-                COLORREF clrText;
-                HFONT hFont;
-
-                if (isEmptyLine)
-                {
-                    // Riga vuota di separazione
-                    clrBackground = RGB(243, 244, 246);
-                    clrText = RGB(0, 0, 0);
-                    hFont = g_hFontNormal;
-                }
-                else if (isHeader)
-                {
-                    // Intestazione emittente - Blue brand
-                    if (pDIS->itemState & ODS_SELECTED)
-                    {
-                        clrBackground = RGB(37, 99, 235);    // Blue 600
-                        clrText = RGB(255, 255, 255);
-                    }
-                    else
-                    {
-                        clrBackground = RGB(59, 130, 246);   // Blue 500
-                        clrText = RGB(255, 255, 255);
-                    }
-                    hFont = g_hFontBold;
-                }
-                else
-                {
-                    // Fattura normale - Effetto card
-                    if (pDIS->itemState & ODS_SELECTED)
-                    {
-                        // Selezionato - Blue chiaro
-                        clrBackground = RGB(219, 234, 254);
-                        clrText = RGB(30, 41, 59);
-                    }
-                    else
-                    {
-                        // Alternanza bianco/azzurro chiaro
-                        clrBackground = (pDIS->itemID % 2 == 0) ? RGB(255, 255, 255) : RGB(248, 250, 255);
-                        clrText = RGB(30, 41, 59);
-                    }
-                    hFont = g_hFontNormal;
-                }
-
-                // Disegna lo sfondo con gradiente per le intestazioni
-                if (isHeader && !(pDIS->itemState & ODS_SELECTED))
-                {
-                    // Crea un gradiente orizzontale blue per le intestazioni
-                    TRIVERTEX vertex[2];
-                    vertex[0].x = pDIS->rcItem.left;
-                    vertex[0].y = pDIS->rcItem.top;
-                    vertex[0].Red = 0x3B00;      // RGB(59, 130, 246) - Blue 500
-                    vertex[0].Green = 0x8200;
-                    vertex[0].Blue = 0xF600;
-                    vertex[0].Alpha = 0x0000;
-
-                    vertex[1].x = pDIS->rcItem.right;
-                    vertex[1].y = pDIS->rcItem.bottom;
-                    vertex[1].Red = 0x1D00;      // RGB(29, 78, 216) - Blue 700
-                    vertex[1].Green = 0x4E00;
-                    vertex[1].Blue = 0xD800;
-                    vertex[1].Alpha = 0x0000;
-
-                    GRADIENT_RECT gRect;
-                    gRect.UpperLeft = 0;
-                    gRect.LowerRight = 1;
-                    GradientFill(pDIS->hDC, vertex, 2, &gRect, 1, GRADIENT_FILL_RECT_H);
-                }
-                else
-                {
-                    // Disegna lo sfondo solido normale
-                    HBRUSH hBrush = CreateSolidBrush(clrBackground);
-                    FillRect(pDIS->hDC, &pDIS->rcItem, hBrush);
-                    DeleteObject(hBrush);
-
-                    // Aggiungi sottile linea di separazione inferiore per effetto card (solo fatture)
-                    if (!isEmptyLine && !isHeader)
-                    {
-                        HPEN hPen = CreatePen(PS_SOLID, 1, RGB(226, 232, 240));
-                        HPEN hOldPen = (HPEN)SelectObject(pDIS->hDC, hPen);
-                        MoveToEx(pDIS->hDC, pDIS->rcItem.left + 8, pDIS->rcItem.bottom - 1, NULL);
-                        LineTo(pDIS->hDC, pDIS->rcItem.right - 8, pDIS->rcItem.bottom - 1);
-                        SelectObject(pDIS->hDC, hOldPen);
-                        DeleteObject(hPen);
-                    }
-                }
-
-                // Disegna bordo focus con colore blue
-                if (pDIS->itemState & ODS_FOCUS)
-                {
-                    RECT rcFocus = pDIS->rcItem;
-                    InflateRect(&rcFocus, -2, -2);
-                    HPEN hPenFocus = CreatePen(PS_SOLID, 2, RGB(59, 130, 246));
-                    HPEN hOldPen = (HPEN)SelectObject(pDIS->hDC, hPenFocus);
-                    HBRUSH hOldBrush = (HBRUSH)SelectObject(pDIS->hDC, GetStockObject(NULL_BRUSH));
-                    Rectangle(pDIS->hDC, rcFocus.left, rcFocus.top, rcFocus.right, rcFocus.bottom);
-                    SelectObject(pDIS->hDC, hOldBrush);
-                    SelectObject(pDIS->hDC, hOldPen);
-                    DeleteObject(hPenFocus);
-                }
-
-                // Imposta il colore del testo
-                SetTextColor(pDIS->hDC, clrText);
-                SetBkMode(pDIS->hDC, TRANSPARENT);
-
-                // Disegna il testo con padding
+                SendMessageW(pDIS->hwndItem, LB_GETTEXT, pDIS->itemID, (LPARAM)itemText.data());
+                TRIVERTEX vertex[2] = {
+                    { pDIS->rcItem.left, pDIS->rcItem.top, 0x3B00, 0x8200, 0xF600, 0 },       // RGB(59, 130, 246)
+                    { pDIS->rcItem.right, pDIS->rcItem.bottom, 0x1D00, 0x4E00, 0xD800, 0 } };  // RGB(29, 78, 216)
+                GRADIENT_RECT gRect = { 0, 1 };
+                GradientFill(pDIS->hDC, vertex, 2, &gRect, 1, GRADIENT_FILL_RECT_H);
                 RECT rcText = pDIS->rcItem;
-                rcText.left += 8;  // Padding sinistro
-                rcText.right -= 8; // Padding destro
-
-                // Se la fattura ha allegati, disegna una piccola icona "graffetta" a destra
-                int iconWidth = 0;
-                if (!isHeader && !isEmptyLine && pDIS->itemID < g_listBoxToFatturaIndex.size())
-                {
-                    int fatturaIndex = g_listBoxToFatturaIndex[pDIS->itemID];
-                    if (fatturaIndex >= 0 && fatturaIndex < (int)g_fattureInfo.size() && g_fattureInfo[fatturaIndex].hasAllegati)
-                    {
-                        // Disegna lo stesso simbolo "allegato" usato nell'HTML (📎) usando un font emoji
-                        int itemH = pDIS->rcItem.bottom - pDIS->rcItem.top;
-                        // Use a smaller, tighter icon so it looks less prominent and sits near the amount
-                        int ih = min(18, max(12, itemH - 12));
-                        if (ih < 12) ih = 12;
-
-                        // Position icon closer to the amount (right side) with minimal padding
-                        int ix = pDIS->rcItem.right - 6 - ih;
-                        int iy = pDIS->rcItem.top + (itemH - ih) / 2;
-
-                        // Small expansion to reduce clipping of emoji glyphs
-                        RECT rcIcon = { ix - 1, iy - 1, ix + ih + 2, iy + ih + 2 };
-
-                        // Compute font height based on icon height
-                        int logPx = GetDeviceCaps(pDIS->hDC, LOGPIXELSY);
-                        int fontHeight = -MulDiv(ih, logPx, 72);
-
-                        // Draw a stylized, minimal paperclip using two smooth polylines
-                        HPEN hPen = CreatePen(PS_SOLID, max(1, ih / 10), clrText);
-                        HPEN hOldPen = (HPEN)SelectObject(pDIS->hDC, hPen);
-                        HBRUSH hOldBrush = (HBRUSH)SelectObject(pDIS->hDC, GetStockObject(NULL_BRUSH));
-
-                        // Draw a more classic paperclip loop similar to mail clients
-                        // Use an outer smooth-ish polyline and an inner offset loop
-                        POINT outer[9];
-                        outer[0].x = ix + (int)(0.18f * ih); outer[0].y = iy + (int)(0.88f * ih);
-                        outer[1].x = ix + (int)(0.18f * ih); outer[1].y = iy + (int)(0.28f * ih);
-                        outer[2].x = ix + (int)(0.30f * ih); outer[2].y = iy + (int)(0.12f * ih);
-                        outer[3].x = ix + (int)(0.52f * ih); outer[3].y = iy + (int)(0.08f * ih);
-                        outer[4].x = ix + (int)(0.78f * ih); outer[4].y = iy + (int)(0.28f * ih);
-                        outer[5].x = ix + (int)(0.78f * ih); outer[5].y = iy + (int)(0.60f * ih);
-                        outer[6].x = ix + (int)(0.58f * ih); outer[6].y = iy + (int)(0.84f * ih);
-                        outer[7].x = ix + (int)(0.40f * ih); outer[7].y = iy + (int)(0.92f * ih);
-                        outer[8].x = ix + (int)(0.26f * ih); outer[8].y = iy + (int)(0.78f * ih);
-
-                        POINT inner[9];
-                        for (int k = 0; k < 9; ++k)
-                        {
-                            // offset points slightly toward the center to create the inner loop
-                            inner[k].x = ix + (int)((outer[k].x - ix) * 0.62f);
-                            inner[k].y = iy + (int)((outer[k].y - iy) * 0.62f);
-                        }
-
-                        // Draw the same paperclip emoji used in the HTML view (U+1F4CE)
-                        const wchar_t paperclipEmoji[] = { 0xD83D, 0xDCCE, 0x0000 };
-
-                        // Create an emoji-capable font sized to the icon height
-                        HFONT hEmojiFont = CreateFontW(
-                            -MulDiv(ih, GetDeviceCaps(pDIS->hDC, LOGPIXELSY), 72),
-                            0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
-                            L"Segoe UI Emoji");
-
-                        HFONT hPrevFont = (HFONT)SelectObject(pDIS->hDC, hEmojiFont);
-                        SetTextColor(pDIS->hDC, clrText);
-                        SetBkMode(pDIS->hDC, TRANSPARENT);
-
-                        SIZE emojiSize = { 0 };
-                        GetTextExtentPoint32W(pDIS->hDC, paperclipEmoji, 2, &emojiSize);
-                        int ey = iy + (ih - emojiSize.cy) / 2;
-                        TextOutW(pDIS->hDC, ix, ey, paperclipEmoji, 2);
-
-                        // Restore and cleanup
-                        SelectObject(pDIS->hDC, hPrevFont);
-                        DeleteObject(hEmojiFont);
-
-                        iconWidth = emojiSize.cx + 4;
-                        // Reserve a little space on the right so the clip sits close to the amount
-                        rcText.right -= iconWidth + 1;
-                    }
-                }
-
-                // Per le fatture normali (non header), applica grassetto solo al cessionario
-                if (!isHeader && !isEmptyLine)
-                {
-                    // Cerca i due delimitatori "|" per identificare il nome del cessionario
-                    size_t firstPipe = itemText.find(L'|');
-                    size_t secondPipe = itemText.find(L'|', firstPipe + 1);
-
-                    int itemH = pDIS->rcItem.bottom - pDIS->rcItem.top;
-
-                    // Prepara il rettangolo e la variabile di misura del testo
-                    RECT rcPart = rcText;
-                    SIZE textSize;
-
-                    if (firstPipe != std::wstring::npos && secondPipe != std::wstring::npos)
-                    {
-                        // Estrai le tre parti del testo
-                        std::wstring part1 = itemText.substr(0, firstPipe + 1);  // "  N. 123 del 2024-01-15 |"
-                        std::wstring part2 = itemText.substr(firstPipe + 1, secondPipe - firstPipe - 1);  // " Cessionario "
-                        std::wstring part3 = itemText.substr(secondPipe);  // "| € 1000.00"
-                        // Disegna la prima parte (numero e data) con font normale usando DT_CALCRECT per altezza corretta
-                        HFONT hSaved = (HFONT)SelectObject(pDIS->hDC, g_hFontNormal);
-                        RECT rcalc = { 0,0,1000,0 };
-                        DrawTextW(pDIS->hDC, part1.c_str(), (int)part1.length(), &rcalc, DT_LEFT | DT_SINGLELINE | DT_CALCRECT);
-                        int h1 = rcalc.bottom - rcalc.top;
-                        int y = pDIS->rcItem.top + (itemH - h1) / 2;
-                        SetTextColor(pDIS->hDC, clrText);
-                        TextOutW(pDIS->hDC, rcPart.left, y, part1.c_str(), (int)part1.length());
-                        rcPart.left += (rcalc.right - rcalc.left);
-
-                        // Disegna la seconda parte (cessionario) con font grassetto
-                        SelectObject(pDIS->hDC, g_hFontBold);
-                        rcalc = { 0,0,1000,0 };
-                        DrawTextW(pDIS->hDC, part2.c_str(), (int)part2.length(), &rcalc, DT_LEFT | DT_SINGLELINE | DT_CALCRECT);
-                        int h2 = rcalc.bottom - rcalc.top;
-                        int y2 = pDIS->rcItem.top + (itemH - h2) / 2;
-                        TextOutW(pDIS->hDC, rcPart.left, y2, part2.c_str(), (int)part2.length());
-                        rcPart.left += (rcalc.right - rcalc.left);
-
-                        // Disegna la terza parte (importo) con font normale
-                        SelectObject(pDIS->hDC, g_hFontNormal);
-                        rcalc = { 0,0,1000,0 };
-                        DrawTextW(pDIS->hDC, part3.c_str(), (int)part3.length(), &rcalc, DT_LEFT | DT_SINGLELINE | DT_CALCRECT);
-                        int h3 = rcalc.bottom - rcalc.top;
-                        int y3 = pDIS->rcItem.top + (itemH - h3) / 2;
-                        TextOutW(pDIS->hDC, rcPart.left, y3, part3.c_str(), (int)part3.length());
-
-                        // Ripristina il font precedente
-                        SelectObject(pDIS->hDC, hSaved);
-                    }
-                    else
-                    {
-                        // Fallback: disegna normalmente se non trova i delimitatori usando centratura manuale
-                        HFONT hSaved = (HFONT)SelectObject(pDIS->hDC, hFont);
-                        GetTextExtentPoint32(pDIS->hDC, itemText.c_str(), (int)itemText.length(), &textSize);
-                        int y = pDIS->rcItem.top + (itemH - textSize.cy) / 2;
-                        TextOutW(pDIS->hDC, rcText.left, y, itemText.c_str(), (int)itemText.length());
-                        SelectObject(pDIS->hDC, hSaved);
-                    }
-                }
-                else
-                {
-                    // Per header e righe vuote, usa il font predefinito
-                    HFONT hOldFont = (HFONT)SelectObject(pDIS->hDC, hFont);
-                    DrawText(pDIS->hDC, itemText.c_str(), -1, &rcText, 
-                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-                    SelectObject(pDIS->hDC, hOldFont);
-                }
-
+                rcText.left += 10;
+                rcText.right -= 8;
+                SetBkMode(pDIS->hDC, TRANSPARENT);
+                SetTextColor(pDIS->hDC, RGB(255, 255, 255));
+                HFONT hOldFont = (HFONT)SelectObject(pDIS->hDC, g_hFontBold);
+                DrawTextW(pDIS->hDC, itemText.c_str(), -1, &rcText, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                SelectObject(pDIS->hDC, hOldFont);
                 return TRUE;
             }
 
@@ -870,6 +635,30 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             }
         }
         break;
+    case WM_MEASUREITEM:
+        {
+            MEASUREITEMSTRUCT* m = (MEASUREITEMSTRUCT*)lParam;
+            if (m->CtlID == IDC_LISTBOX_FATTURE)
+            {
+                m->itemHeight = FatturaDellaRiga((int)m->itemID) >= 0 ? 58 : 32;
+                return TRUE;
+            }
+        }
+        break;
+    case WM_DROPFILES:
+        OnDropFiles(hWnd, (HDROP)wParam);
+        break;
+    case WM_APP_APRI:
+        {
+            const std::vector<std::wstring> p = std::move(g_daAprire);
+            g_daAprire.clear();
+            OnOpenPaths(hWnd, p);
+        }
+        break;
+    case WM_APP_ALLEGATO:
+        if (wParam) OnSalvaAllegato(hWnd, (size_t)lParam);
+        else OnApriAllegato(hWnd, (size_t)lParam);
+        break;
     case WM_NOTIFY:
         {
             LPNMHDR pnmh = (LPNMHDR)lParam;
@@ -943,7 +732,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             {
                 KillTimer(hWnd, 1);
 
-                if (g_hBrowserWnd)
+                if (g_hBrowserWnd && g_corrente < 0)
                 {
                     FatturaViewer::ShowWelcomePage(g_hBrowserWnd);
                 }
@@ -981,99 +770,67 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             case IDM_OPEN_ZIP:
                 OnOpenFile(hWnd);
                 break;
+            case IDM_APRI_CARTELLA:
+                OnOpenFolder(hWnd);
+                break;
             case IDM_PREV_FATTURA:
-                if (g_currentHtmlIndex > 0 && g_hBrowserWnd)
-                {
-                    g_currentHtmlIndex--;
-                    FatturaViewer::NavigateToHTML(g_hBrowserWnd, g_multipleHtmlFiles[g_currentHtmlIndex]);
-                    UpdateNavButtons();
-                }
+                Sposta(-1);
                 break;
             case IDM_NEXT_FATTURA:
-                if (g_currentHtmlIndex >= 0 && g_currentHtmlIndex < (int)g_multipleHtmlFiles.size() - 1 && g_hBrowserWnd)
-                {
-                    g_currentHtmlIndex++;
-                    FatturaViewer::NavigateToHTML(g_hBrowserWnd, g_multipleHtmlFiles[g_currentHtmlIndex]);
-                    UpdateNavButtons();
-                }
+                Sposta(1);
                 break;
             case IDM_ZOOM_IN:
-                OnZoom(hWnd, true);
+                ImpostaZoom(g_zoomLevel + 10);
                 break;
             case IDM_ZOOM_OUT:
-                OnZoom(hWnd, false);
+                ImpostaZoom(g_zoomLevel - 10);
+                break;
+            case IDM_ZOOM_NORMALE:
+                ImpostaZoom(100);
                 break;
             case IDM_APPLY_MINISTERO:
-                OnApplySpecificStylesheet(hWnd, L"Ministero");
+                OnApplySpecificStylesheet(hWnd, L"FoglioStileMinistero.xsl");
                 break;
             case IDM_APPLY_ASSOSOFTWARE:
-                OnApplySpecificStylesheet(hWnd, L"Asso");
+                OnApplySpecificStylesheet(hWnd, L"FoglioStileAssoSoftware.xsl");
                 break;
             case IDM_PRINT_SELECTED:
-                OnPrintToPDF(hWnd);
+                OnStampa(hWnd);
                 break;
-            case IDM_CONTEXT_PRINT_SELECTED:
-                // Stampa le fatture selezionate tramite menu contestuale
-                OnPrintToPDF(hWnd);
+            case IDM_PDF_UNICO:
+                OnSalvaPdfUnico(hWnd);
                 break;
-            case IDM_CONTEXT_CHANGE_STYLE:
-                // Apri il dialogo di selezione foglio di stile
-                if (DialogBox(hInst, MAKEINTRESOURCE(IDD_STYLESHEET_SELECTOR), hWnd, StylesheetSelector) == IDOK && !g_lastXsltPath.empty())
-                {
-                    std::vector<int> selectedIndices = GetSelectedFattureIndices();
-                    if (!selectedIndices.empty())
-                    {
-                        if (selectedIndices.size() == 1)
-                        {
-                            // Singola fattura - imposta il path corrente e applica
-                            g_currentXmlPath = g_fattureInfo[selectedIndices[0]].filePath;
-                            if (g_pParser && g_pParser->LoadXmlFile(g_currentXmlPath))
-                            {
-                                // Usa il foglio selezionato
-                                std::wstring htmlOutput;
-                                if (g_pParser->ApplyXsltTransform(g_lastXsltPath, htmlOutput))
-                                {
-                                    std::wstring htmlPath = g_extractPath + L"fattura_visualizzata.html";
-                                    FatturaViewer::SaveHTMLToFile(htmlOutput, htmlPath);
-                                    if (g_hBrowserWnd)
-                                        FatturaViewer::NavigateToHTML(g_hBrowserWnd, htmlPath);
-                                    if (g_hStatusBar)
-                                        SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Fattura visualizzata");
-                                    if (g_hBrowserWnd)
-                                        FatturaViewer::ShowNotification(g_hBrowserWnd, L"Fattura visualizzata", L"success");
-                                }
-                            }
-                        }
-                        else
-                        {
-                            // Multiple fatture
-                            OnApplyStylesheetMultiple(hWnd, g_lastXsltPath, selectedIndices);
-                        }
-                    }
-                }
+            case IDM_PDF_SEPARATI:
+                OnSalvaPdfSeparati(hWnd);
                 break;
-            case IDM_CONTEXT_VIEW_MINISTERO:
-                // Applica foglio Ministero alla fattura selezionata
-                OnApplySpecificStylesheet(hWnd, L"Ministero");
+            case IDM_SALVA_ALLEGATI:
+                OnSalvaAllegati(hWnd);
                 break;
-            case IDM_CONTEXT_VIEW_ASSOSOFTWARE:
-                // Applica foglio Assosoftware alla fattura selezionata
-                OnApplySpecificStylesheet(hWnd, L"Asso");
+            case IDM_SPUNTA_TUTTE:
+                SpuntaTutte(true);
+                break;
+            case IDM_SPUNTA_NESSUNA:
+                SpuntaTutte(false);
+                break;
+            case IDM_PDF_SIGN_CONFIG:
+                DialogBox(hInst, MAKEINTRESOURCE(IDD_PDF_SIGN_CONFIG), hWnd, PdfSignConfigDialog);
+                break;
+            case IDM_CERCA:
+                SetFocus(g_hSearchEdit);
+                SendMessage(g_hSearchEdit, EM_SETSEL, 0, -1);
+                break;
+            case IDC_ORDINA:
+                if (HIWORD(wParam) == CBN_SELCHANGE)
+                    RiempiElenco();
                 break;
             case IDM_SETTINGS_SELECT_STYLESHEET:
             {
-                if (DialogBox(hInst, MAKEINTRESOURCE(IDD_STYLESHEET_SELECTOR), hWnd, StylesheetSelector) == IDOK && !g_lastXsltPath.empty())
+                const std::wstring foglio = DialogoFoglio(hWnd);
+                if (!foglio.empty())
                 {
-                    std::vector<int> selectedIndices = GetSelectedFattureIndices();
-                    if (selectedIndices.size() > 1)
-                    {
-                        OnApplyStylesheetMultiple(hWnd, g_lastXsltPath, selectedIndices);
-                    }
-                    else if (!selectedIndices.empty())
-                    {
-                        g_currentXmlPath = g_fattureInfo[selectedIndices[0]].filePath;
-                        OnApplyStylesheet(hWnd);
-                    }
+                    g_lastXsltPath = foglio;
+                    SaveStylesheetPreference(foglio);
+                    MostraFattura(g_corrente);
                 }
                 break;
             }
@@ -1084,69 +841,17 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                     WCHAR buf[256] = {};
                     GetWindowTextW(g_hSearchEdit, buf, 256);
                     g_searchFilter = buf;
-                    RefreshFattureListFiltered();
+                    RiempiElenco();
                 }
                 break;
             case IDC_LISTBOX_FATTURE:
                 if (HIWORD(wParam) == LBN_SELCHANGE)
                 {
-                    int selCount = (int)SendMessage(g_hListBox, LB_GETSELCOUNT, 0, 0);
-
-                    if (selCount == 1)
-                    {
-                        // Selezione singola: mostra automaticamente nel browser
-                        int listBoxIndex = (int)SendMessage(g_hListBox, LB_GETCURSEL, 0, 0);
-                        if (listBoxIndex != LB_ERR && listBoxIndex < (int)g_listBoxToFatturaIndex.size())
-                        {
-                            int fatturaIndex = g_listBoxToFatturaIndex[listBoxIndex];
-                            if (fatturaIndex >= 0 && fatturaIndex < (int)g_fattureInfo.size())
-                            {
-                                g_currentXmlPath = g_fattureInfo[fatturaIndex].filePath;
-                                OnApplyStylesheet(hWnd);
-                            }
-                        }
-                    }
-                    else if (selCount > 1)
-                    {
-                        // Selezione multipla: usa il foglio di stile di default automaticamente
-                        std::wstring xsltPath = g_lastXsltPath;
-
-                        // Se non c'è un foglio configurato, cerca il Ministero come default
-                        if (xsltPath.empty() || GetFileAttributesW(xsltPath.c_str()) == INVALID_FILE_ATTRIBUTES)
-                        {
-                            std::wstring resourcesPath = GetResourcesPath();
-                            WIN32_FIND_DATAW findData;
-                            HANDLE hFind = FindFirstFileW((resourcesPath + L"*Ministero*.xsl").c_str(), &findData);
-                            if (hFind != INVALID_HANDLE_VALUE)
-                            {
-                                xsltPath = resourcesPath + findData.cFileName;
-                                FindClose(hFind);
-                            }
-                            else
-                            {
-                                // Fallback: usa qualsiasi XSL disponibile
-                                hFind = FindFirstFileW((resourcesPath + L"*.xsl").c_str(), &findData);
-                                if (hFind != INVALID_HANDLE_VALUE)
-                                {
-                                    xsltPath = resourcesPath + findData.cFileName;
-                                    FindClose(hFind);
-                                }
-                            }
-                        }
-
-                        if (!xsltPath.empty() && GetFileAttributesW(xsltPath.c_str()) != INVALID_FILE_ATTRIBUTES)
-                        {
-                            g_lastXsltPath = xsltPath;
-                            std::vector<int> selectedIndices = GetSelectedFattureIndices();
-                            if (!selectedIndices.empty())
-                                OnApplyStylesheetMultiple(hWnd, xsltPath, selectedIndices);
-                        }
-                        else if (g_hStatusBar)
-                        {
-                            std::wstring msg = std::to_wstring(selCount) + L" fatture selezionate \u2014 nessun foglio di stile disponibile";
-                            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)msg.c_str());
-                        }
-                    }
+                    // Si mostra l'ultima riga toccata, anche con piu' fatture selezionate
+                    const int riga = (int)SendMessage(g_hListBox, LB_GETCARETINDEX, 0, 0);
+                    if (SendMessage(g_hListBox, LB_GETSEL, riga, 0) > 0 && FatturaDellaRiga(riga) != g_corrente)
+                        MostraRiga(riga);
+                    AggiornaRiepilogo();
                 }
                 break;
             default:
@@ -1164,34 +869,32 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             // Verifica se il click è sulla ListBox delle fatture
             if (hWndContext == g_hListBox)
             {
-                // Ottieni gli indici selezionati
-                std::vector<int> selectedIndices = GetSelectedFattureIndices();
-
-                if (selectedIndices.empty())
+                if (xPos == -1 && yPos == -1) // aperto da tastiera
                 {
-                    // Nessuna selezione - non mostrare il menu
+                    RECT r;
+                    SendMessage(g_hListBox, LB_GETITEMRECT, SendMessage(g_hListBox, LB_GETCARETINDEX, 0, 0), (LPARAM)&r);
+                    POINT p = { r.left + LARGHEZZA_SPUNTA, r.bottom };
+                    ClientToScreen(g_hListBox, &p);
+                    xPos = p.x;
+                    yPos = p.y;
+                }
+                const size_t n = FattureScelte().size();
+                if (n == 0)
                     break;
-                }
+                const std::wstring quante = n == 1 ? L"fattura" : std::to_wstring(n) + L" fatture";
 
-                // Crea il menu contestuale
                 HMENU hMenu = CreatePopupMenu();
-
-                if (selectedIndices.size() == 1)
-                {
-                    AppendMenuW(hMenu, MF_STRING, IDM_CONTEXT_VIEW_MINISTERO, L"Visualizza con foglio Ministero");
-                    AppendMenuW(hMenu, MF_STRING, IDM_CONTEXT_VIEW_ASSOSOFTWARE, L"Visualizza con foglio Assosoftware");
-                    AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-                    AppendMenuW(hMenu, MF_STRING, IDM_CONTEXT_CHANGE_STYLE, L"Cambia foglio di stile...");
-                    AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-                    AppendMenuW(hMenu, MF_STRING, IDM_CONTEXT_PRINT_SELECTED, L"Stampa fattura");
-                }
-                else
-                {
-                    std::wstring printText = L"Stampa " + std::to_wstring(selectedIndices.size()) + L" fatture selezionate";
-                    AppendMenuW(hMenu, MF_STRING, IDM_CONTEXT_PRINT_SELECTED, printText.c_str());
-                    AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-                    AppendMenuW(hMenu, MF_STRING, IDM_CONTEXT_CHANGE_STYLE, L"Cambia foglio di stile...");
-                }
+                AppendMenuW(hMenu, MF_STRING, IDM_APPLY_MINISTERO, L"Visualizza con foglio Ministero");
+                AppendMenuW(hMenu, MF_STRING, IDM_APPLY_ASSOSOFTWARE, L"Visualizza con foglio Assosoftware");
+                AppendMenuW(hMenu, MF_STRING, IDM_SETTINGS_SELECT_STYLESHEET, L"Cambia foglio di stile...");
+                AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+                AppendMenuW(hMenu, MF_STRING, IDM_PRINT_SELECTED, (L"Stampa " + quante + L"...").c_str());
+                AppendMenuW(hMenu, MF_STRING, IDM_PDF_UNICO, (L"Salva " + quante + L" in PDF...").c_str());
+                if (n > 1) AppendMenuW(hMenu, MF_STRING, IDM_PDF_SEPARATI, L"Salva un PDF per ogni fattura...");
+                AppendMenuW(hMenu, MF_STRING, IDM_SALVA_ALLEGATI, L"Salva allegati...");
+                AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+                AppendMenuW(hMenu, MF_STRING, IDM_SPUNTA_TUTTE, L"Spunta tutte");
+                AppendMenuW(hMenu, MF_STRING, IDM_SPUNTA_NESSUNA, L"Togli tutte le spunte");
 
                 // Mostra il menu e ottieni la selezione
                 int cmd = TrackPopupMenu(hMenu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD, 
@@ -1243,9 +946,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             {
                 MoveWindow(g_hSearchEdit,
                     margin + 1, topOffset + 1,
-                    leftPanelWidth - 2, SEARCH_BAR_HEIGHT - 2,
+                    leftPanelWidth - LARGHEZZA_ORDINA - 10, SEARCH_BAR_HEIGHT - 2,
                     TRUE);
             }
+            if (g_hOrdina)
+                MoveWindow(g_hOrdina, margin + leftPanelWidth - LARGHEZZA_ORDINA, topOffset + 4, LARGHEZZA_ORDINA, 240, TRUE);
+            if (g_hRiepilogo)
+                MoveWindow(g_hRiepilogo, margin, rcClient.bottom - statusHeight - margin - ALTEZZA_RIEPILOGO + 6,
+                    leftPanelWidth, ALTEZZA_RIEPILOGO, TRUE);
 
             int listTopOffset = topOffset + SEARCH_BAR_HEIGHT + 4;
 
@@ -1254,7 +962,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 MoveWindow(g_hListBox,
                     margin + 1, listTopOffset + 1,
                     leftPanelWidth - 2,
-                    rcClient.bottom - listTopOffset - margin - statusHeight - 2,
+                    rcClient.bottom - listTopOffset - margin - statusHeight - ALTEZZA_RIEPILOGO - 2,
                     TRUE);
             }
 
@@ -1354,6 +1062,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             DeleteObject(g_hFontBold);
         if (g_hFontSearch)
             DeleteObject(g_hFontSearch);
+        if (g_hFontEmoji)
+            DeleteObject(g_hFontEmoji);
         if (g_hBrushDialogBg)
             DeleteObject(g_hBrushDialogBg);
         if (g_hBrushEditBg)
@@ -1646,6 +1356,10 @@ INT_PTR CALLBACK PdfSignConfigDialog(HWND hDlg, UINT message, WPARAM wParam, LPA
     return (INT_PTR)FALSE;
 }
 
+// ===========================================================================
+//  Finestre di dialogo per file e cartelle
+// ===========================================================================
+
 std::wstring OpenFileDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title)
 {
     WCHAR szFile[MAX_PATH] = { 0 };
@@ -1667,56 +1381,97 @@ std::wstring OpenFileDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title)
     return L"";
 }
 
-std::vector<std::wstring> OpenMultipleFilesDialog(HWND hWnd, const WCHAR* filter, const WCHAR* title)
+// Ogni uso ha un proprio GUID: Windows ricorda per ciascuno l'ultima cartella
+static const GUID GUID_APRI     = { 0x5a1f0b61, 0x3c1e, 0x4b8e, { 0x9d, 0x11, 0x20, 0x6c, 0x4f, 0x1a, 0x77, 0x01 } };
+static const GUID GUID_PDF      = { 0x5a1f0b61, 0x3c1e, 0x4b8e, { 0x9d, 0x11, 0x20, 0x6c, 0x4f, 0x1a, 0x77, 0x02 } };
+static const GUID GUID_ALLEGATI = { 0x5a1f0b61, 0x3c1e, 0x4b8e, { 0x9d, 0x11, 0x20, 0x6c, 0x4f, 0x1a, 0x77, 0x03 } };
+static const GUID GUID_FOGLIO   = { 0x5a1f0b61, 0x3c1e, 0x4b8e, { 0x9d, 0x11, 0x20, 0x6c, 0x4f, 0x1a, 0x77, 0x04 } };
+
+static std::wstring PercorsoDi(IShellItem* item)
 {
-    std::vector<std::wstring> results;
-    // Buffer grande per supportare molti file (32KB)
-    const DWORD bufSize = 32768;
-    std::vector<WCHAR> buf(bufSize, L'\0');
+    std::wstring r;
+    PWSTR p = nullptr;
+    if (item && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) r = p;
+    CoTaskMemFree(p);
+    return r;
+}
 
-    OPENFILENAMEW ofn = { 0 };
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner   = hWnd;
-    ofn.lpstrFile   = buf.data();
-    ofn.nMaxFile    = bufSize;
-    ofn.lpstrFilter = filter;
-    ofn.lpstrTitle  = title;
-    ofn.Flags       = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
-
-    if (!GetOpenFileNameW(&ofn))
-        return results;
-
-    const wchar_t* p = buf.data();
-    std::wstring dir = p;
-    p += dir.length() + 1;
-
-    if (*p == L'\0')
-    {
-        // File singolo: il buffer contiene il percorso completo
-        results.push_back(dir);
-    }
+static std::vector<std::wstring> DialogoApri(HWND hWnd, const wchar_t* titolo, bool cartella, const GUID& memoria)
+{
+    std::vector<std::wstring> out;
+    Com<IFileOpenDialog> d;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(d.Out())))) return out;
+    d->SetClientGuid(memoria);
+    d->SetTitle(titolo);
+    DWORD opt = 0;
+    d->GetOptions(&opt);
+    opt |= FOS_FORCEFILESYSTEM;
+    if (cartella) opt |= FOS_PICKFOLDERS;
     else
     {
-        // File multipli: primo token = cartella, poi nomi file
-        while (*p != L'\0')
-        {
-            std::wstring filename = p;
-            results.push_back(dir + L"\\" + filename);
-            p += filename.length() + 1;
-        }
+        opt |= FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST;
+        const COMDLG_FILTERSPEC filtri[] = {
+            { L"Fatture elettroniche (XML, P7M, ZIP)", L"*.xml;*.p7m;*.zip" }, { L"Tutti i file", L"*.*" } };
+        d->SetFileTypes(2, filtri);
     }
-
-    return results;
+    d->SetOptions(opt);
+    if (FAILED(d->Show(hWnd))) return out;
+    Com<IShellItemArray> scelti;
+    DWORD n = 0;
+    if (FAILED(d->GetResults(scelti.Out())) || FAILED(scelti->GetCount(&n))) return out;
+    for (DWORD i = 0; i < n; ++i)
+    {
+        Com<IShellItem> it;
+        if (SUCCEEDED(scelti->GetItemAt(i, it.Out())))
+            if (std::wstring p = PercorsoDi(it.Get()); !p.empty()) out.push_back(p);
+    }
+    return out;
 }
 
-std::wstring GetTempExtractionPath()
+// Foglio di stile scelto dall'utente, a partire da quelli forniti con il programma
+static std::wstring DialogoFoglio(HWND hWnd)
 {
-    WCHAR tempPath[MAX_PATH];
-    GetTempPathW(MAX_PATH, tempPath);
-    std::wstring extractPath = std::wstring(tempPath) + L"FattureElettroniche\\";
-    CreateDirectoryW(extractPath.c_str(), NULL);
-    return extractPath;
+    Com<IFileOpenDialog> d;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(d.Out())))) return L"";
+    d->SetClientGuid(GUID_FOGLIO);
+    d->SetTitle(L"Seleziona foglio di stile");
+    const COMDLG_FILTERSPEC filtri[] = { { L"Fogli di stile (XSL, XSLT)", L"*.xsl;*.xslt" }, { L"Tutti i file", L"*.*" } };
+    d->SetFileTypes(2, filtri);
+    DWORD opt = 0;
+    d->GetOptions(&opt);
+    d->SetOptions(opt | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    wchar_t dir[MAX_PATH];
+    Com<IShellItem> cartella, it;
+    if (GetFullPathNameW(GetResourcesPath().c_str(), MAX_PATH, dir, NULL) &&
+        SUCCEEDED(SHCreateItemFromParsingName(dir, NULL, IID_PPV_ARGS(cartella.Out()))))
+        d->SetDefaultFolder(cartella.Get());
+    if (FAILED(d->Show(hWnd)) || FAILED(d->GetResult(it.Out()))) return L"";
+    return PercorsoDi(it.Get());
 }
+
+static std::wstring DialogoSalva(HWND hWnd, const wchar_t* titolo, const std::wstring& nome, const GUID& memoria)
+{
+    Com<IFileSaveDialog> d;
+    if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(d.Out())))) return L"";
+    d->SetClientGuid(memoria);
+    d->SetTitle(titolo);
+    DWORD opt = 0;
+    d->GetOptions(&opt);
+    d->SetOptions(opt | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT);
+    const size_t punto = nome.find_last_of(L'.');
+    const std::wstring est = punto == std::wstring::npos ? L"" : nome.substr(punto + 1);
+    const std::wstring schema = L"*." + est;
+    const COMDLG_FILTERSPEC filtri[] = { { L"File", schema.c_str() } };
+    if (!est.empty()) { d->SetFileTypes(1, filtri); d->SetDefaultExtension(est.c_str()); }
+    d->SetFileName(nome.c_str());
+    if (FAILED(d->Show(hWnd))) return L"";
+    Com<IShellItem> it;
+    return SUCCEEDED(d->GetResult(it.Out())) ? PercorsoDi(it.Get()) : L"";
+}
+
+// ===========================================================================
+//  Cartella temporanea: una per ogni avvio, eliminata alla chiusura
+// ===========================================================================
 
 // Elimina ricorsivamente tutti i file e le sottocartelle dentro folderPath
 void ClearFolderContents(const std::wstring& folderPath)
@@ -1729,1023 +1484,894 @@ void ClearFolderContents(const std::wstring& folderPath)
     HANDLE hFind = FindFirstFileW((base + L"*").c_str(), &fd);
     if (hFind == INVALID_HANDLE_VALUE)
         return;
-
     do
     {
         if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
             continue;
-
-        std::wstring fullPath = base + fd.cFileName;
+        const std::wstring fullPath = base + fd.cFileName;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
         {
-            ClearFolderContents(fullPath);
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) ClearFolderContents(fullPath);
             RemoveDirectoryW(fullPath.c_str());
         }
-        else
-        {
-            DeleteFileW(fullPath.c_str());
-        }
+        else DeleteFileW(fullPath.c_str());
     } while (FindNextFileW(hFind, &fd));
-
     FindClose(hFind);
+}
+
+static void EliminaCartella(const std::wstring& p)
+{
+    if (p.empty()) return;
+    ClearFolderContents(p);
+    RemoveDirectoryW(p.c_str());
+}
+
+std::wstring GetTempExtractionPath()
+{
+    WCHAR t[MAX_PATH];
+    GetTempPathW(MAX_PATH, t);
+    const std::wstring temp = t;
+
+    // Le versioni fino alla 1.3.6 lasciavano qui le ultime fatture aperte
+    EliminaCartella(temp + L"FattureElettroniche");
+
+    // Resti di sessioni terminate in modo anomalo
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((temp + L"FatturaView-*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            const DWORD pid = wcstoul(fd.cFileName + 12, nullptr, 10);
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !pid || pid == GetCurrentProcessId()) continue;
+            HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+            DWORD codice = 0;
+            const bool attivo = p && GetExitCodeProcess(p, &codice) && codice == STILL_ACTIVE;
+            if (p) CloseHandle(p);
+            if (!attivo) EliminaCartella(temp + fd.cFileName);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+
+    const std::wstring mia = temp + L"FatturaView-" + std::to_wstring(GetCurrentProcessId()) + L"\\";
+    ClearFolderContents(mia);
+    CreateDirectoryW(mia.c_str(), NULL);
+    return mia;
+}
+
+// ===========================================================================
+//  Finestra di avanzamento con pulsante Annulla
+// ===========================================================================
+class Avanzamento
+{
+public:
+    Avanzamento(HWND padre, const wchar_t* titolo) : m_padre(padre)
+    {
+        static bool registrata = false;
+        if (!registrata)
+        {
+            WNDCLASSEXW wc = { sizeof(wc) };
+            wc.lpfnWndProc = Proc;
+            wc.hInstance = hInst;
+            wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+            wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+            wc.lpszClassName = L"FatturaViewAvanzamento";
+            registrata = RegisterClassExW(&wc) != 0;
+        }
+        const int l = 420, a = 170;
+        RECT r = { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+        if (padre) GetWindowRect(padre, &r);
+        m_hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, L"FatturaViewAvanzamento", titolo, WS_POPUP | WS_CAPTION,
+                                 (r.left + r.right - l) / 2, (r.top + r.bottom - a) / 2, l, a, padre, NULL, hInst, this);
+        m_testo = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS, 20, 16, 370, 22, m_hwnd, NULL, hInst, NULL);
+        m_barra = CreateWindowExW(0, PROGRESS_CLASSW, L"", WS_CHILD | WS_VISIBLE, 20, 44, 370, 18, m_hwnd, NULL, hInst, NULL);
+        HWND b = CreateWindowExW(0, L"BUTTON", L"Annulla", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 290, 80, 100, 30, m_hwnd, (HMENU)IDCANCEL, hInst, NULL);
+        for (HWND h : { m_testo, b }) SendMessage(h, WM_SETFONT, (WPARAM)g_hFontNormal, TRUE);
+        if (padre) EnableWindow(padre, FALSE);
+        m_inizio = GetTickCount64();
+    }
+    ~Avanzamento()
+    {
+        if (m_padre) { EnableWindow(m_padre, TRUE); SetForegroundWindow(m_padre); }
+        DestroyWindow(m_hwnd);
+    }
+    void Passo(size_t fatti, size_t totale, const std::wstring& testo)
+    {
+        SendMessage(m_barra, PBM_SETRANGE32, 0, (LPARAM)totale);
+        SendMessage(m_barra, PBM_SETPOS, (WPARAM)fatti, 0);
+        SetWindowTextW(m_testo, testo.c_str());
+    }
+    // Mantiene viva l'interfaccia; restituisce false se l'utente ha annullato
+    bool Continua()
+    {
+        // Compare solo se l'operazione dura: niente lampeggi con pochi file
+        if (!IsWindowVisible(m_hwnd) && GetTickCount64() - m_inizio > 400) ShowWindow(m_hwnd, SW_SHOWNA);
+        MSG msg;
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+        {
+            if (msg.message == WM_QUIT) { PostQuitMessage((int)msg.wParam); m_annullato = true; break; }
+            if (IsDialogMessageW(m_hwnd, &msg)) continue;
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        return !m_annullato;
+    }
+    bool Annullato() const { return m_annullato; }
+
+private:
+    static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
+    {
+        if (m == WM_NCCREATE) SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW*)l)->lpCreateParams);
+        Avanzamento* a = (Avanzamento*)GetWindowLongPtrW(h, GWLP_USERDATA);
+        if (a && ((m == WM_COMMAND && LOWORD(w) == IDCANCEL) || m == WM_CLOSE)) { a->m_annullato = true; return 0; }
+        return DefWindowProcW(h, m, w, l);
+    }
+    HWND m_padre, m_hwnd = NULL, m_testo = NULL, m_barra = NULL;
+    ULONGLONG m_inizio = 0;
+    bool m_annullato = false;
+};
+
+static void Stato(const std::wstring& testo)
+{
+    if (g_hStatusBar) SendMessageW(g_hStatusBar, SB_SETTEXTW, 0, (LPARAM)testo.c_str());
+}
+
+static void Notifica(const std::wstring& testo, const wchar_t* tipo)
+{
+    Stato(testo);
+    if (g_hBrowserWnd) FatturaViewer::ShowNotification(g_hBrowserWnd, testo, tipo);
+}
+
+// ===========================================================================
+//  Apertura
+// ===========================================================================
+static std::wstring ElencoNomi(const std::vector<std::wstring>& nomi)
+{
+    std::wstring s;
+    for (size_t i = 0; i < nomi.size() && i < 15; ++i) s += L"\u2022 " + nomi[i] + L"\n";
+    if (nomi.size() > 15) s += L"\u2026 e altri " + std::to_wstring(nomi.size() - 15);
+    return s;
 }
 
 void OnOpenPaths(HWND hWnd, const std::vector<std::wstring>& paths)
 {
-    if (paths.empty())
+    if (paths.empty() || !g_pParser || g_occupato)
         return;
-
-    if (!g_pParser)
-        return;
-
-    // Valida anticipatamente tutti i file XML (non ZIP/P7M): se anche uno solo non e' FatturaPA blocca tutto
+    g_occupato = true;
+    EsitoCaricamento e;
     {
-        std::vector<std::wstring> invalidFiles;
-        for (const auto& path : paths)
-        {
-            size_t dotPos = path.find_last_of(L'.');
-            std::wstring ext;
-            if (dotPos != std::wstring::npos) {
-                ext = path.substr(dotPos);
-                std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
-            }
-
-            if (ext == L".zip" || ext == L".p7m") {
-                continue; // Salta la validazione per ZIP e P7M, verranno gestiti dopo
-            }
-
-            if (!g_pParser->IsFatturaPA(path))
-            {
-                size_t sl = path.find_last_of(L"\\/");
-                invalidFiles.push_back((sl != std::wstring::npos) ? path.substr(sl + 1) : path);
-            }
-        }
-        if (!invalidFiles.empty())
-        {
-            std::wstring msg = L"I seguenti file non sono fatture elettroniche valide (FatturaPA):\n\n";
-            for (const auto& name : invalidFiles)
-                msg += L"\u2022 " + name + L"\n";
-            msg += L"\nOperazione annullata. Selezionare solo file XML in formato FatturaPA.";
-            MessageBoxW(hWnd, msg.c_str(), L"File non validi", MB_OK | MB_ICONERROR);
-            return;
-        }
+        Avanzamento av(hWnd, L"Lettura delle fatture");
+        e = g_pParser->Carica(paths, [&](size_t i, size_t n) {
+            av.Passo(i, n, L"File " + std::to_wstring(i + 1) + L" di " + std::to_wstring(n));
+            return av.Continua();
+        });
     }
+    g_occupato = false;
 
-    EnableWindow(g_hListBox, FALSE);
-    EnableWindow(g_hToolbar, FALSE);
-    HCURSOR hOldCursor = SetCursor(LoadCursor(NULL, IDC_WAIT));
-
-    // Reset completo
-    g_currentXmlPath.clear();
-    g_multipleHtmlFiles.clear();
-    g_currentHtmlIndex = -1;
-    UpdateNavButtons();
-    if (g_hBrowserWnd)
+    if (e.fatture.empty())
     {
-        FatturaViewer::ShowWelcomePage(g_hBrowserWnd);
-    }
-    if (g_hListBox)
-        SendMessage(g_hListBox, LB_RESETCONTENT, 0, 0);
-
-    WCHAR titleBuffer[256];
-    GetWindowTextW(hWnd, titleBuffer, 256);
-    std::wstring oldTitle = titleBuffer;
-    SetWindowTextW(hWnd, L"Caricamento in corso - Attendere...");
-    UpdateWindow(hWnd);
-
-    // Svuota completamente la cartella temporanea
-    ClearFolderContents(g_extractPath);
-    CreateDirectoryW(g_extractPath.c_str(), NULL);
-
-    int successCount = 0;
-    int errorCount = 0;
-
-    for (const auto& path : paths)
-    {
-        size_t dotPos = path.find_last_of(L'.');
-        std::wstring ext;
-        if (dotPos != std::wstring::npos) {
-            ext = path.substr(dotPos);
-            std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
-        }
-
-        if (ext == L".zip")
-        {
-            if (g_hStatusBar)
-            {
-                SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Estrazione ZIP in corso...");
-                UpdateWindow(g_hStatusBar);
-            }
-            if (g_hBrowserWnd)
-                FatturaViewer::ShowNotification(g_hBrowserWnd, L"Estrazione archivio ZIP...", L"info");
-            if (g_pParser->ExtractZipFile(path, g_extractPath))
-                successCount++;
-            else
-                errorCount++;
-        }
-        else if (ext == L".p7m")
-        {
-            if (g_hStatusBar)
-            {
-                SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Caricamento P7M...");
-                UpdateWindow(g_hStatusBar);
-            }
-            if (g_hBrowserWnd)
-                FatturaViewer::ShowNotification(g_hBrowserWnd, L"Copia file P7M...", L"info");
-
-            size_t lastSlash = path.find_last_of(L"\\/");
-            std::wstring fileName = (lastSlash != std::wstring::npos) ? path.substr(lastSlash + 1) : path;
-            if (CopyFileW(path.c_str(), (g_extractPath + fileName).c_str(), FALSE))
-                successCount++;
-            else
-                errorCount++;
-        }
-        else // XML
-        {
-            size_t lastSlash = path.find_last_of(L"\\/");
-            std::wstring fileName = (lastSlash != std::wstring::npos) ? path.substr(lastSlash + 1) : path;
-            if (CopyFileW(path.c_str(), (g_extractPath + fileName).c_str(), FALSE))
-                successCount++;
-            else
-                errorCount++;
-        }
-    }
-
-    SetWindowTextW(hWnd, oldTitle.c_str());
-    SetCursor(hOldCursor);
-    EnableWindow(g_hListBox, TRUE);
-    EnableWindow(g_hToolbar, TRUE);
-
-    if (successCount == 0 && !paths.empty())
-    {
-        if (g_hStatusBar)
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Errore caricamento file");
-        if (g_hBrowserWnd)
-            FatturaViewer::ShowNotification(g_hBrowserWnd, L"Errore nel caricamento dei file", L"error");
-        MessageBoxW(hWnd, L"Errore nel caricamento dei file selezionati!", L"Errore", MB_OK | MB_ICONERROR);
+        std::wstring msg = L"Nei file scelti non c'è nessuna fattura elettronica leggibile.";
+        if (!e.errori.empty()) msg += L"\n\nFile non leggibili:\n" + ElencoNomi(e.errori);
+        MessageBoxW(hWnd, msg.c_str(), L"Nessuna fattura trovata", MB_OK | MB_ICONWARNING);
         return;
     }
 
-    if (successCount > 0)
-    {
-        if (g_hStatusBar)
-        {
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Caricamento fatture...");
-            UpdateWindow(g_hStatusBar);
-        }
-        if (g_hBrowserWnd)
-            FatturaViewer::ShowNotification(g_hBrowserWnd, L"Lettura fatture in corso...", L"info");
+    g_fattureInfo.swap(e.fatture);
+    g_corrente = -1;
+    g_searchFilter.clear();
+    if (g_hSearchEdit) SetWindowTextW(g_hSearchEdit, L"");
+    RiempiElenco();
 
-        LoadFattureList(hWnd);
-
-        if (g_fattureInfo.empty())
-        {
-            if (g_hStatusBar)
-                SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Nessuna fattura elettronica trovata");
-            if (g_hBrowserWnd)
-                FatturaViewer::ShowNotification(g_hBrowserWnd, L"Nessuna fattura trovata", L"warning");
-            MessageBoxW(hWnd, 
-                L"Nessuna fattura elettronica valida trovata nei file selezionati.\n\n"
-                L"Verificare che:\n"
-                L"\u2022 I file XML siano in formato FatturaPA\n"
-                L"\u2022 L'archivio ZIP contenga fatture elettroniche valide", 
-                L"Nessuna fattura trovata", MB_OK | MB_ICONWARNING);
-            return;
-        }
-
-        if (g_hStatusBar)
-        {
-            std::wstring statusText = std::to_wstring(g_fattureInfo.size()) + 
-                (g_fattureInfo.size() == 1 ? L" fattura caricata" : L" fatture caricate");
-            if (errorCount > 0)
-                statusText += L" (" + std::to_wstring(errorCount) + L" errori)";
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)statusText.c_str());
-        }
-
-        // Mostra notifica di successo
-        if (g_hBrowserWnd)
-        {
-            std::wstring notifMsg = std::to_wstring(g_fattureInfo.size()) + 
-                (g_fattureInfo.size() == 1 ? L" fattura caricata con successo" : L" fatture caricate con successo");
-            FatturaViewer::ShowNotification(g_hBrowserWnd, notifMsg, L"success");
-        }
-    }
+    std::wstring msg = std::to_wstring(g_fattureInfo.size()) +
+        (g_fattureInfo.size() == 1 ? L" fattura caricata" : L" fatture caricate");
+    if (e.ignorati) msg += L", " + std::to_wstring(e.ignorati) + L" file XML ignorati perché non sono fatture";
+    Stato(msg);
+    if (!e.errori.empty())
+        MessageBoxW(hWnd, (msg + L".\n\nNon è stato possibile leggere:\n" + ElencoNomi(e.errori)).c_str(),
+                    L"Alcuni file non sono leggibili", MB_OK | MB_ICONWARNING);
 }
 
 void OnOpenFile(HWND hWnd)
 {
-    std::vector<std::wstring> paths = OpenMultipleFilesDialog(hWnd,
-        L"File Fatture (ZIP, XML, P7M)\0*.zip;*.xml;*.XML;*.p7m\0File ZIP\0*.zip\0File XML Fattura\0*.xml;*.XML\0File Firmato P7M\0*.p7m\0Tutti i file\0*.*\0",
-        L"Apri file fattura (Ctrl+Click per selezione multipla)");
-
-    OnOpenPaths(hWnd, paths);
+    OnOpenPaths(hWnd, DialogoApri(hWnd, L"Apri fatture", false, GUID_APRI));
 }
 
-void LoadFattureList(HWND hWnd)
+void OnOpenFolder(HWND hWnd)
 {
-    if (!g_pParser)
-        return;
-
-    // Pulisci il filtro di ricerca
-    g_searchFilter.clear();
-    if (g_hSearchEdit)
-        SetWindowTextW(g_hSearchEdit, L"");
-
-    // Svuota la listbox
-    SendMessage(g_hListBox, LB_RESETCONTENT, 0, 0);
-    g_xmlFiles.clear();
-    g_fattureInfo.clear();
-    g_listBoxToFatturaIndex.clear();
-
-    // Ottieni i dati delle fatture dalla cartella di estrazione
-    g_fattureInfo = g_pParser->GetFattureInfoFromFolder(g_extractPath);
-
-    // Ordina le fatture prima per emittente, poi per numero
-    std::sort(g_fattureInfo.begin(), g_fattureInfo.end(), 
-        [](const FatturaInfo& a, const FatturaInfo& b) -> bool
-        {
-            // Prima ordina per emittente
-            if (a.cedenteDenominazione != b.cedenteDenominazione)
-                return a.cedenteDenominazione < b.cedenteDenominazione;
-
-            // Se stesso emittente, ordina per numero fattura
-            auto extractNumber = [](const std::wstring& str) -> int {
-                int result = 0;
-                for (wchar_t c : str) {
-                    if (c >= L'0' && c <= L'9') {
-                        result = result * 10 + (c - L'0');
-                    }
-                }
-                return result;
-            };
-
-            int numA = extractNumber(a.numero);
-            int numB = extractNumber(b.numero);
-
-            if (numA != numB && numA != 0 && numB != 0) {
-                return numA < numB;
-            }
-
-            return a.numero < b.numero;
-        });
-
-    // Mantieni anche la lista dei file per compatibilità
-    for (const auto& info : g_fattureInfo)
-    {
-        g_xmlFiles.push_back(info.filePath);
-    }
-
-    // Aggiungi le informazioni formattate con raggruppamento per emittente
-    std::wstring currentEmittente = L"";
-
-    for (size_t i = 0; i < g_fattureInfo.size(); i++)
-    {
-        const auto& info = g_fattureInfo[i];
-
-        // Se cambia l'emittente, aggiungi l'intestazione del gruppo
-        if (info.cedenteDenominazione != currentEmittente)
-        {
-            currentEmittente = info.cedenteDenominazione;
-
-            // Aggiungi una riga vuota di separazione (tranne per il primo gruppo)
-            if (!currentEmittente.empty() && SendMessage(g_hListBox, LB_GETCOUNT, 0, 0) > 0)
-            {
-                SendMessage(g_hListBox, LB_ADDSTRING, 0, (LPARAM)L"");
-                g_listBoxToFatturaIndex.push_back(-1);  // -1 = riga vuota
-            }
-
-            // Aggiungi l'intestazione dell'emittente
-            std::wstring header = L"\x25BA " + currentEmittente;  // ► simbolo
-            SendMessage(g_hListBox, LB_ADDSTRING, 0, (LPARAM)header.c_str());
-            g_listBoxToFatturaIndex.push_back(-1);  // -1 = intestazione
-        }
-
-        // Aggiungi la fattura indentata
-        SendMessage(g_hListBox, LB_ADDSTRING, 0, (LPARAM)info.GetDisplayText().c_str());
-        g_listBoxToFatturaIndex.push_back((int)i);  // Mappa questo indice ListBox all'indice della fattura
-    }
-
-    // Abilita/Disabilita i pulsanti Ministero e Assosoftware in base alle fatture caricate
-    if (g_hToolbar)
-    {
-        BOOL hasFatture = !g_fattureInfo.empty() ? TRUE : FALSE;
-        SendMessage(g_hToolbar, TB_ENABLEBUTTON, IDM_APPLY_MINISTERO, MAKELONG(hasFatture, 0));
-        SendMessage(g_hToolbar, TB_ENABLEBUTTON, IDM_APPLY_ASSOSOFTWARE, MAKELONG(hasFatture, 0));
-    }
-
-    // Imposta l'altezza variabile degli elementi: righe fattura più alte per migliore leggibilità
-    if (g_hListBox)
-    {
-        int itemCount = (int)SendMessage(g_hListBox, LB_GETCOUNT, 0, 0);
-        for (int idx = 0; idx < itemCount; ++idx)
-        {
-            int mapIdx = (idx < (int)g_listBoxToFatturaIndex.size()) ? g_listBoxToFatturaIndex[idx] : -1;
-            if (mapIdx == -1)
-            {
-                // intestazione o riga vuota: altezza leggermente più piccola
-                SendMessage(g_hListBox, LB_SETITEMHEIGHT, (WPARAM)idx, (LPARAM)36);
-            }
-            else
-            {
-                // riga fattura: altezza aumentata per evidenziare i dati generali
-                // Aumentata per ospitare l'icona "pinzetta" (paperclip)
-                SendMessage(g_hListBox, LB_SETITEMHEIGHT, (WPARAM)idx, (LPARAM)72);
-            }
-        }
-    }
+    OnOpenPaths(hWnd, DialogoApri(hWnd, L"Apri una cartella di fatture", true, GUID_APRI));
 }
 
-// Ripopola la ListBox applicando il filtro di ricerca corrente (g_searchFilter).
-// Non ricarica i dati dal disco: usa g_fattureInfo già in memoria.
-void RefreshFattureListFiltered()
+static void OnDropFiles(HWND hWnd, HDROP drop)
 {
-    if (!g_hListBox)
-        return;
+    std::vector<std::wstring> p;
+    const UINT n = DragQueryFileW(drop, 0xFFFFFFFF, NULL, 0);
+    for (UINT i = 0; i < n; ++i)
+    {
+        std::wstring s(DragQueryFileW(drop, i, NULL, 0) + 1, L'\0');
+        s.resize(DragQueryFileW(drop, i, &s[0], (UINT)s.size()));
+        p.push_back(s);
+    }
+    DragFinish(drop);
+    OnOpenPaths(hWnd, p);
+}
 
+// ===========================================================================
+//  Elenco
+// ===========================================================================
+enum Ordinamento { PER_FORNITORE, PER_DATA, PER_NUMERO, PER_IMPORTO, PER_CLIENTE };
+
+static std::wstring Minuscolo(std::wstring s)
+{
+    if (!s.empty()) CharLowerBuffW(&s[0], (DWORD)s.size());
+    return s;
+}
+
+static bool CorrispondeAllaRicerca(const FatturaInfo& f)
+{
+    if (g_searchFilter.empty()) return true;
+    wchar_t grezzo[64] = L"";
+    swprintf_s(grezzo, 64, L"%.2f", f.importo);
+    const std::wstring tutto = Minuscolo(f.cedenteDenominazione + L" " + f.cessionarioDenominazione + L" " + f.numero + L" " +
+        f.data + L" " + f.DataItaliana() + L" " + f.ImportoItaliano() + L" " + grezzo + L" " + f.tipoDocumento + L" " + f.nomeOriginale);
+    std::wistringstream parole(Minuscolo(g_searchFilter));
+    for (std::wstring p; parole >> p;)
+        if (tutto.find(p) == std::wstring::npos) return false;
+    return true;
+}
+
+// Riga dell'elenco -> indice in g_fattureInfo, -1 per le intestazioni
+static int FatturaDellaRiga(int riga)
+{
+    return riga >= 0 && riga < (int)g_listBoxToFatturaIndex.size() ? g_listBoxToFatturaIndex[riga] : -1;
+}
+
+// Riempie l'elenco secondo ordinamento e ricerca correnti
+void RiempiElenco()
+{
+    if (!g_hListBox) return;
+    const int modo = g_hOrdina ? (int)SendMessage(g_hOrdina, CB_GETCURSEL, 0, 0) : PER_FORNITORE;
+
+    std::vector<int> ordine;
+    for (int i = 0; i < (int)g_fattureInfo.size(); ++i)
+        if (CorrispondeAllaRicerca(g_fattureInfo[i])) ordine.push_back(i);
+    std::stable_sort(ordine.begin(), ordine.end(), [&](int a, int b) {
+        const FatturaInfo& x = g_fattureInfo[a];
+        const FatturaInfo& y = g_fattureInfo[b];
+        int c = 0;
+        if (modo == PER_FORNITORE) c = StrCmpLogicalW(x.cedenteDenominazione.c_str(), y.cedenteDenominazione.c_str());
+        else if (modo == PER_CLIENTE) c = StrCmpLogicalW(x.cessionarioDenominazione.c_str(), y.cessionarioDenominazione.c_str());
+        else if (modo == PER_NUMERO) c = StrCmpLogicalW(x.numero.c_str(), y.numero.c_str());
+        else if (modo == PER_IMPORTO) c = x.importo < y.importo ? -1 : x.importo > y.importo ? 1 : 0;
+        if (c == 0) c = x.data.compare(y.data);
+        if (c == 0) c = StrCmpLogicalW(x.numero.c_str(), y.numero.c_str());
+        return c < 0;
+    });
+
+    SendMessage(g_hListBox, WM_SETREDRAW, FALSE, 0);
     SendMessage(g_hListBox, LB_RESETCONTENT, 0, 0);
     g_listBoxToFatturaIndex.clear();
-
-    // Prepara il testo di ricerca in minuscolo per confronto case-insensitive
-    std::wstring filter = g_searchFilter;
-    std::transform(filter.begin(), filter.end(), filter.begin(), ::towlower);
-
-    // Determina quali fatture corrispondono al filtro
-    std::vector<bool> match(g_fattureInfo.size(), false);
-    bool hasFilter = !filter.empty();
-    int matchCount = 0;
-
-    for (size_t i = 0; i < g_fattureInfo.size(); i++)
+    std::wstring gruppo;
+    int prima = -1, rigaCorrente = -1;
+    auto aggiungi = [&](const std::wstring& testo, int indice) {
+        // L'indice va registrato prima: l'altezza della riga viene chiesta durante l'inserimento
+        g_listBoxToFatturaIndex.push_back(indice);
+        return (int)SendMessageW(g_hListBox, LB_ADDSTRING, 0, (LPARAM)testo.c_str());
+    };
+    for (int i : ordine)
     {
-        if (!hasFilter)
+        const FatturaInfo& f = g_fattureInfo[i];
+        const bool raggruppa = modo == PER_FORNITORE || modo == PER_CLIENTE;
+        const std::wstring& g = modo == PER_CLIENTE ? f.cessionarioDenominazione : f.cedenteDenominazione;
+        if (raggruppa && (prima < 0 || g != gruppo))
         {
-            match[i] = true;
-            matchCount++;
-            continue;
+            aggiungi(g.empty() ? L"(senza nome)" : g, -1);
+            gruppo = g;
         }
-
-        const auto& info = g_fattureInfo[i];
-
-        // Cerca nel cedente (emittente)
-        std::wstring field = info.cedenteDenominazione;
-        std::transform(field.begin(), field.end(), field.begin(), ::towlower);
-        if (field.find(filter) != std::wstring::npos) { match[i] = true; matchCount++; continue; }
-
-        // Cerca nel cessionario (cliente)
-        field = info.cessionarioDenominazione;
-        std::transform(field.begin(), field.end(), field.begin(), ::towlower);
-        if (field.find(filter) != std::wstring::npos) { match[i] = true; matchCount++; continue; }
-
-        // Cerca nel numero fattura
-        field = info.numero;
-        std::transform(field.begin(), field.end(), field.begin(), ::towlower);
-        if (field.find(filter) != std::wstring::npos) { match[i] = true; matchCount++; continue; }
-
-        // Cerca nella data
-        field = info.data;
-        std::transform(field.begin(), field.end(), field.begin(), ::towlower);
-        if (field.find(filter) != std::wstring::npos) { match[i] = true; matchCount++; continue; }
-
-        // Cerca nell'importo
-        field = info.importoTotale;
-        std::transform(field.begin(), field.end(), field.begin(), ::towlower);
-        if (field.find(filter) != std::wstring::npos) { match[i] = true; matchCount++; continue; }
-
-        // Cerca nel tipo documento
-        field = info.tipoDocumento;
-        std::transform(field.begin(), field.end(), field.begin(), ::towlower);
-        if (field.find(filter) != std::wstring::npos) { match[i] = true; matchCount++; continue; }
+        // Il testo serve ai lettori di schermo; la riga viene disegnata in DisegnaRigaFattura
+        const int r = aggiungi(L"N. " + f.numero + L" del " + f.DataItaliana() + L", " + f.cedenteDenominazione + L", " +
+                               f.cessionarioDenominazione + L", " + f.ImportoItaliano(), i);
+        if (prima < 0) prima = r;
+        if (i == g_corrente) rigaCorrente = r;
     }
+    SendMessage(g_hListBox, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(g_hListBox, NULL, TRUE);
 
-    // Ripopola la ListBox con raggruppamento per emittente (solo fatture filtrate)
-    std::wstring currentEmittente;
-
-    for (size_t i = 0; i < g_fattureInfo.size(); i++)
+    const bool cambiata = rigaCorrente < 0;
+    if (cambiata) rigaCorrente = prima;
+    if (rigaCorrente >= 0)
     {
-        if (!match[i])
-            continue;
-
-        const auto& info = g_fattureInfo[i];
-
-        if (info.cedenteDenominazione != currentEmittente)
-        {
-            currentEmittente = info.cedenteDenominazione;
-
-            // Riga vuota di separazione (tranne per il primo gruppo)
-            if (SendMessage(g_hListBox, LB_GETCOUNT, 0, 0) > 0)
-            {
-                SendMessage(g_hListBox, LB_ADDSTRING, 0, (LPARAM)L"");
-                g_listBoxToFatturaIndex.push_back(-1);
-            }
-
-            // Intestazione del gruppo emittente
-            std::wstring header = L"\x25BA " + currentEmittente;
-            SendMessage(g_hListBox, LB_ADDSTRING, 0, (LPARAM)header.c_str());
-            g_listBoxToFatturaIndex.push_back(-1);
-        }
-
-        SendMessage(g_hListBox, LB_ADDSTRING, 0, (LPARAM)info.GetDisplayText().c_str());
-        g_listBoxToFatturaIndex.push_back((int)i);
+        SendMessage(g_hListBox, LB_SETSEL, TRUE, rigaCorrente);
+        SendMessage(g_hListBox, LB_SETCARETINDEX, rigaCorrente, FALSE);
+        if (cambiata) MostraRiga(rigaCorrente);
     }
-
-    // Imposta altezza variabile degli elementi
-    int itemCount = (int)SendMessage(g_hListBox, LB_GETCOUNT, 0, 0);
-    for (int idx = 0; idx < itemCount; ++idx)
-    {
-        int mapIdx = (idx < (int)g_listBoxToFatturaIndex.size()) ? g_listBoxToFatturaIndex[idx] : -1;
-        SendMessage(g_hListBox, LB_SETITEMHEIGHT, (WPARAM)idx,
-            (LPARAM)(mapIdx == -1 ? 36 : 72));
-    }
-
-    // Aggiorna la status bar con il conteggio filtrato
-    if (g_hStatusBar)
-    {
-        if (hasFilter)
-        {
-            std::wstring msg = std::to_wstring(matchCount) + L" di " +
-                std::to_wstring(g_fattureInfo.size()) + L" fatture";
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)msg.c_str());
-        }
-        else
-        {
-            std::wstring msg = std::to_wstring(g_fattureInfo.size()) + L" fatture caricate";
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)msg.c_str());
-        }
-    }
+    AggiornaRiepilogo();
 }
 
-// Costruisce la sezione HTML degli allegati da iniettare nella fattura visualizzata
-static std::wstring BuildAttachmentsHtml(const std::vector<AllegatoInfo>& allegati)
+// Fatture su cui agiscono stampa, PDF e allegati: le spuntate, altrimenti le selezionate.
+// Quelle nascoste dalla ricerca restano sempre escluse.
+std::vector<int> FattureScelte()
 {
-    if (allegati.empty()) return L"";
-
-    std::wstring html;
-    // Use the original simple emoji entities for the HTML attachments section
-    // (restore original behaviour: show paperclip emoji in the HTML view)
-    // Align attachments to the left (not centered) so they visually match the invoice list
-    html += L"<div style=\"margin:20px 0;max-width:800px;padding:14px 16px;"
-            L"border:2px solid #3b82f6;border-radius:10px;"
-            L"font-family:'Segoe UI',Arial,sans-serif;background:#eff6ff;\">";
-    html += L"<p style=\"margin:0 0 10px 0;font-weight:bold;color:#2563eb;font-size:1em;\">";
-    // Original: use paperclip emoji for the header in the HTML view
-    html += L"&#128206; Allegati (" + std::to_wstring(allegati.size()) + L")</p>";
-    html += L"<ul style=\"list-style:none;padding:0;margin:0;\">";
-
-    for (const auto& att : allegati)
+    std::vector<int> spuntate, selezionate;
+    for (int r = 0; r < (int)g_listBoxToFatturaIndex.size(); ++r)
     {
-        // Costruisce URL fvatt:///C:/path/to/file
-        std::wstring url = L"fvatt:///";
-        for (wchar_t c : att.filePath)
-        {
-            if      (c == L'\\') url += L'/';
-            else if (c == L' ')  url += L"%20";
-            else                 url += c;
-        }
-
-        html += L"<li style=\"padding:7px 0;border-bottom:1px solid #bfdbfe;\">";
-        html += L"<a href=\"" + url + L"\" style=\"color:#2563eb;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;\">";
-        // Use the same paperclip emoji as the header for consistency
-        html += L"&#128206; " + att.nomeAttachment + L"</a>";
-        if (!att.descrizione.empty())
-            html += L" <span style=\"color:#6b7280;font-size:0.9em;\"> - " + att.descrizione + L"</span>";
-        if (!att.formato.empty())
-            html += L" <span style=\"background:#dbeafe;color:#2563eb;padding:2px 8px;"
-                    L"border-radius:10px;font-size:0.78em;font-weight:600;\">" + att.formato + L"</span>";
-        html += L"</li>";
+        const int i = g_listBoxToFatturaIndex[r];
+        if (i < 0) continue;
+        if (g_fattureInfo[i].spuntata) spuntate.push_back(i);
+        if (SendMessage(g_hListBox, LB_GETSEL, r, 0) > 0) selezionate.push_back(i);
     }
-
-    html += L"</ul></div>";
-    return html;
+    return spuntate.empty() ? selezionate : spuntate;
 }
 
-// Inietta la sezione allegati nell'HTML prima di </body>
-static void InjectAttachmentsIntoHtml(std::wstring& htmlOutput, const std::vector<AllegatoInfo>& allegati)
+void AggiornaRiepilogo()
 {
-    if (allegati.empty()) return;
-    std::wstring section = BuildAttachmentsHtml(allegati);
-    size_t pos = htmlOutput.rfind(L"</body>");
-    if (pos == std::wstring::npos) pos = htmlOutput.rfind(L"</BODY>");
-    if (pos != std::wstring::npos)
-        htmlOutput.insert(pos, section);
-    else
-        htmlOutput += section;
+    int visibili = 0, spuntate = 0;
+    for (int i : g_listBoxToFatturaIndex)
+        if (i >= 0) { ++visibili; if (g_fattureInfo[i].spuntata) ++spuntate; }
+
+    const std::vector<int> scelte = FattureScelte();
+    double totale = 0;
+    bool euro = true;
+    for (int i : scelte)
+    {
+        totale += g_fattureInfo[i].importo;
+        euro = euro && (g_fattureInfo[i].divisa.empty() || g_fattureInfo[i].divisa == L"EUR");
+    }
+    std::wstring t = L"Nessuna fattura aperta";
+    if (!g_fattureInfo.empty())
+    {
+        t = std::to_wstring(visibili) + L" di " + std::to_wstring(g_fattureInfo.size()) + L" fatture";
+        if (spuntate) t += L"  \u00B7  " + std::to_wstring(spuntate) + L" spuntate";
+        if (scelte.size() > 1 && euro) t += L"  \u00B7  \x20AC " + NumeroItaliano(totale);
+    }
+    if (g_hRiepilogo) SetWindowTextW(g_hRiepilogo, t.c_str());
+
+    const LPARAM attivo = MAKELONG(g_fattureInfo.empty() ? FALSE : TRUE, 0);
+    for (int id : { IDM_APPLY_MINISTERO, IDM_APPLY_ASSOSOFTWARE, IDM_PRINT_SELECTED, IDM_PDF_UNICO, IDM_SALVA_ALLEGATI })
+        if (g_hToolbar) SendMessage(g_hToolbar, TB_ENABLEBUTTON, id, attivo);
+    UpdateNavButtons();
 }
 
-void OnApplyStylesheet(HWND hWnd)
+static void CambiaSpunta(int riga)
 {
-    if (g_currentXmlPath.empty())
-    {
-        MessageBoxW(hWnd, L"Seleziona prima una fattura dalla lista!", L"Attenzione", MB_OK | MB_ICONWARNING);
-        return;
-    }
-
-    if (!g_pParser)
-        return;
-
-    // ===== INIZIO LOADER =====
-    HCURSOR hOldCursor = SetCursor(LoadCursor(NULL, IDC_WAIT));
-    if (g_hStatusBar)
-    {
-        SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Caricamento fattura...");
-        UpdateWindow(g_hStatusBar);
-    }
-
-    // Carica il file XML
-    if (!g_pParser->LoadXmlFile(g_currentXmlPath))
-    {
-        SetCursor(hOldCursor);
-        if (g_hStatusBar)
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Errore caricamento XML");
-        MessageBoxW(hWnd, L"Errore nel caricamento del file XML!", L"Errore", MB_OK | MB_ICONERROR);
-        return;
-    }
-
-    // Usa il foglio di stile configurato
-    std::wstring xsltPath = g_lastXsltPath;
-
-    // Se non c'è nessun foglio configurato, usa automaticamente Assosoftware
-    if (xsltPath.empty() || GetFileAttributesW(xsltPath.c_str()) == INVALID_FILE_ATTRIBUTES)
-    {
-        std::wstring resourcesPath = GetResourcesPath();
-        WIN32_FIND_DATAW findData;
-        HANDLE hFind = FindFirstFileW((resourcesPath + L"*Asso*.xsl").c_str(), &findData);
-        if (hFind != INVALID_HANDLE_VALUE)
-        {
-            xsltPath = resourcesPath + findData.cFileName;
-            FindClose(hFind);
-            g_lastXsltPath = xsltPath;
-            SaveStylesheetPreference(xsltPath);
-        }
-        if (xsltPath.empty() || GetFileAttributesW(xsltPath.c_str()) == INVALID_FILE_ATTRIBUTES)
-        {
-            SetCursor(hOldCursor);
-            if (g_hStatusBar)
-                SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Foglio di stile non trovato");
-            return;
-        }
-    }
-
-    if (g_hStatusBar)
-    {
-        SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Applicazione foglio di stile...");
-        UpdateWindow(g_hStatusBar);
-    }
-    if (g_hBrowserWnd)
-        FatturaViewer::ShowNotification(g_hBrowserWnd, L"Applicazione foglio di stile...", L"info");
-
-    // Applica la trasformazione
-    std::wstring htmlOutput;
-    if (g_pParser->ApplyXsltTransform(xsltPath, htmlOutput))
-    {
-        if (g_hStatusBar)
-        {
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Rendering HTML...");
-            UpdateWindow(g_hStatusBar);
-        }
-        if (g_hBrowserWnd)
-            FatturaViewer::ShowNotification(g_hBrowserWnd, L"Generazione visualizzazione...", L"info");
-
-        // Estrai allegati embedded e iniettali nell'HTML
-        std::wstring attachFolder = g_extractPath + L"allegati\\";
-        std::vector<AllegatoInfo> allegati = g_pParser->ExtractAttachments(g_currentXmlPath, attachFolder);
-        InjectAttachmentsIntoHtml(htmlOutput, allegati);
-
-        // Salva l'HTML in un file temporaneo
-        std::wstring htmlPath = g_extractPath + L"fattura_visualizzata.html";
-        FatturaViewer::SaveHTMLToFile(htmlOutput, htmlPath);
-
-        // Visualizza nel frame destro
-        if (g_hBrowserWnd)
-        {
-            FatturaViewer::NavigateToHTML(g_hBrowserWnd, htmlPath);
-        }
-
-        // ===== FINE LOADER - SUCCESSO =====
-        SetCursor(hOldCursor);
-        if (g_hStatusBar)
-        {
-            std::wstring statusMsg = L"Fattura visualizzata";
-            if (!allegati.empty())
-                statusMsg += L" | " + std::to_wstring(allegati.size()) +
-                    (allegati.size() == 1 ? L" allegato" : L" allegati");
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)statusMsg.c_str());
-        }
-        if (g_hBrowserWnd)
-        {
-            std::wstring notifMsg = L"Fattura visualizzata";
-            if (!allegati.empty())
-                notifMsg += L" \u2022 " + std::to_wstring(allegati.size()) +
-                    (allegati.size() == 1 ? L" allegato disponibile" : L" allegati disponibili");
-            FatturaViewer::ShowNotification(g_hBrowserWnd, notifMsg, L"success");
-        }
-    }
-    else
-    {
-        // ===== FINE LOADER - ERRORE =====
-        SetCursor(hOldCursor);
-        if (g_hStatusBar)
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Errore trasformazione");
-        if (g_hBrowserWnd)
-            FatturaViewer::ShowNotification(g_hBrowserWnd, L"Errore trasformazione XSLT", L"error");
-        MessageBoxW(hWnd, L"Errore durante l'applicazione del foglio di stile!", L"Errore", MB_OK | MB_ICONERROR);
-    }
+    const int i = FatturaDellaRiga(riga);
+    if (i < 0) return;
+    g_fattureInfo[i].spuntata = !g_fattureInfo[i].spuntata;
+    RECT r;
+    if (SendMessage(g_hListBox, LB_GETITEMRECT, riga, (LPARAM)&r) != LB_ERR) InvalidateRect(g_hListBox, &r, FALSE);
+    AggiornaRiepilogo();
 }
 
-// Restituisce gli indici g_fattureInfo degli elementi selezionati nella ListBox
-std::vector<int> GetSelectedFattureIndices()
+static void SpuntaTutte(bool si)
 {
-    std::vector<int> result;
-    if (!g_hListBox)
-        return result;
+    if (si) { for (int i : g_listBoxToFatturaIndex) if (i >= 0) g_fattureInfo[i].spuntata = true; }
+    else for (FatturaInfo& f : g_fattureInfo) f.spuntata = false;
+    InvalidateRect(g_hListBox, NULL, FALSE);
+    AggiornaRiepilogo();
+}
 
-    int selCount = (int)SendMessage(g_hListBox, LB_GETSELCOUNT, 0, 0);
-    if (selCount <= 0)
-        return result;
-
-    std::vector<int> selItems(selCount);
-    SendMessage(g_hListBox, LB_GETSELITEMS, selCount, (LPARAM)selItems.data());
-
-    for (int lbIdx : selItems)
-    {
-        if (lbIdx < (int)g_listBoxToFatturaIndex.size())
-        {
-            int fatIdx = g_listBoxToFatturaIndex[lbIdx];
-            if (fatIdx >= 0 && fatIdx < (int)g_fattureInfo.size())
-                result.push_back(fatIdx);
-        }
-    }
-    return result;
+static int RigaVicina(int passo)
+{
+    const int n = (int)g_listBoxToFatturaIndex.size();
+    int r = -1;
+    for (int k = 0; k < n; ++k) if (g_listBoxToFatturaIndex[k] >= 0 && g_listBoxToFatturaIndex[k] == g_corrente) r = k;
+    if (r < 0) return -1;
+    for (r += passo; r >= 0 && r < n; r += passo) if (g_listBoxToFatturaIndex[r] >= 0) return r;
+    return -1;
 }
 
 void UpdateNavButtons()
 {
-    BOOL hasPrev = (g_currentHtmlIndex > 0) ? TRUE : FALSE;
-    BOOL hasNext = (g_currentHtmlIndex >= 0 && g_currentHtmlIndex < (int)g_multipleHtmlFiles.size() - 1) ? TRUE : FALSE;
-
-    if (g_hBtnPrev) EnableWindow(g_hBtnPrev, hasPrev);
-    if (g_hBtnNext) EnableWindow(g_hBtnNext, hasNext);
-
-    if (g_hStatusBar && g_currentHtmlIndex >= 0 && !g_multipleHtmlFiles.empty())
-    {
-        std::wstring msg = L"Fattura " + std::to_wstring(g_currentHtmlIndex + 1) +
-            L" di " + std::to_wstring(g_multipleHtmlFiles.size());
-        SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)msg.c_str());
-    }
+    if (g_hBtnPrev) EnableWindow(g_hBtnPrev, RigaVicina(-1) >= 0);
+    if (g_hBtnNext) EnableWindow(g_hBtnNext, RigaVicina(1) >= 0);
 }
 
-void OnZoom(HWND hWnd, bool zoomIn)
+static void Sposta(int passo)
 {
-    if (!g_hBrowserWnd)
-        return;
-
-    if (zoomIn)
-    {
-        if (g_zoomLevel < 200)
-            g_zoomLevel += 25;
-    }
-    else
-    {
-        if (g_zoomLevel > 50)
-            g_zoomLevel -= 25;
-    }
-
-    FatturaViewer::SetZoom(g_hBrowserWnd, g_zoomLevel);
-
-    if (g_hLabelZoom)
-        SetWindowTextW(g_hLabelZoom, (std::to_wstring(g_zoomLevel) + L"%").c_str());
-
-    if (g_hBtnZoomIn)  EnableWindow(g_hBtnZoomIn,  g_zoomLevel < 200 ? TRUE : FALSE);
-    if (g_hBtnZoomOut) EnableWindow(g_hBtnZoomOut, g_zoomLevel > 50  ? TRUE : FALSE);
+    const int r = RigaVicina(passo);
+    if (r < 0) return;
+    SendMessage(g_hListBox, LB_SETSEL, FALSE, -1);
+    SendMessage(g_hListBox, LB_SETSEL, TRUE, r);
+    SendMessage(g_hListBox, LB_SETCARETINDEX, r, FALSE);
+    MostraRiga(r);
 }
 
-// Visualizza più fatture come file HTML separati, navigabili con Prec/Succ
-void OnApplyStylesheetMultiple(HWND hWnd, const std::wstring& xsltPath, const std::vector<int>& indices)
+// Clic sulla casella e barra spaziatrice cambiano la spunta; il resto è il comportamento normale
+static LRESULT CALLBACK ElencoProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR)
 {
-    if (!g_pParser || indices.empty())
-        return;
-
-    HCURSOR hOldCursor = SetCursor(LoadCursor(NULL, IDC_WAIT));
-
-    // Salva la posizione corrente per mantenerla dopo il re-render
-    int savedIndex = g_currentHtmlIndex;
-
-    g_multipleHtmlFiles.clear();
-    g_currentHtmlIndex = -1;
-
-    size_t total = indices.size();
-
-    for (size_t i = 0; i < total; i++)
+    if (m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK)
     {
-        int fatIdx = indices[i];
-
-        if (g_hStatusBar)
+        const DWORD r = (DWORD)SendMessage(h, LB_ITEMFROMPOINT, 0, l);
+        RECT rc;
+        if (!HIWORD(r) && SendMessage(h, LB_GETITEMRECT, LOWORD(r), (LPARAM)&rc) != LB_ERR &&
+            GET_Y_LPARAM(l) < rc.bottom && GET_X_LPARAM(l) < LARGHEZZA_SPUNTA && FatturaDellaRiga(LOWORD(r)) >= 0)
         {
-            std::wstring msg = L"Elaborazione " + std::to_wstring(i + 1) + L" di " + std::to_wstring(total) + L"...";
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)msg.c_str());
-            UpdateWindow(g_hStatusBar);
+            SetFocus(h);
+            CambiaSpunta(LOWORD(r));
+            return 0;
         }
-
-        if (!g_pParser->LoadXmlFile(g_fattureInfo[fatIdx].filePath))
-            continue;
-
-        std::wstring htmlOutput;
-        if (!g_pParser->ApplyXsltTransform(xsltPath, htmlOutput))
-            continue;
-
-        // Estrai allegati per questa fattura e iniettali nell'HTML
-        std::wstring attachFolder = g_extractPath + L"allegati_seq_" + std::to_wstring(i) + L"\\";
-        std::vector<AllegatoInfo> allegati = g_pParser->ExtractAttachments(g_fattureInfo[fatIdx].filePath, attachFolder);
-        InjectAttachmentsIntoHtml(htmlOutput, allegati);
-
-        // Salva ogni fattura in un file HTML separato
-        std::wstring htmlPath = g_extractPath + L"fattura_seq_" + std::to_wstring(i) + L".html";
-        FatturaViewer::SaveHTMLToFile(htmlOutput, htmlPath);
-        g_multipleHtmlFiles.push_back(htmlPath);
     }
-
-    SetCursor(hOldCursor);
-
-    if (g_multipleHtmlFiles.empty())
+    else if (m == WM_KEYDOWN && w == VK_SPACE)
     {
-        MessageBoxW(hWnd, L"Nessuna fattura elaborata correttamente!", L"Errore", MB_OK | MB_ICONERROR);
-        return;
+        CambiaSpunta((int)SendMessage(h, LB_GETCARETINDEX, 0, 0));
+        return 0;
     }
+    else if (m == WM_CHAR && w == L' ') return 0;
+    return DefSubclassProc(h, m, w, l);
+}
 
-    // Ripristina la posizione precedente se valida, altrimenti vai alla prima
-    g_currentHtmlIndex = (savedIndex >= 0 && savedIndex < (int)g_multipleHtmlFiles.size()) ? savedIndex : 0;
-    if (g_hBrowserWnd)
-        FatturaViewer::NavigateToHTML(g_hBrowserWnd, g_multipleHtmlFiles[g_currentHtmlIndex]);
+static void DisegnaRigaFattura(const DRAWITEMSTRUCT* d, const FatturaInfo& f)
+{
+    const bool sel = (d->itemState & ODS_SELECTED) != 0;
+    const RECT& rc = d->rcItem;
+    HDC dc = d->hDC;
+    HBRUSH sfondo = CreateSolidBrush(sel ? RGB(219, 234, 254) : RGB(255, 255, 255));
+    FillRect(dc, &rc, sfondo);
+    DeleteObject(sfondo);
 
+    HPEN linea = CreatePen(PS_SOLID, 1, RGB(226, 232, 240));
+    HPEN pOld = (HPEN)SelectObject(dc, linea);
+    MoveToEx(dc, rc.left + 8, rc.bottom - 1, NULL);
+    LineTo(dc, rc.right - 8, rc.bottom - 1);
+    SelectObject(dc, pOld);
+    DeleteObject(linea);
+
+    // Casella di spunta
+    const int lato = 18, cx = rc.left + 11, cy = (rc.top + rc.bottom - lato) / 2;
+    HPEN bordo = CreatePen(PS_SOLID, 1, f.spuntata ? RGB(37, 99, 235) : RGB(148, 163, 184));
+    HBRUSH pieno = CreateSolidBrush(f.spuntata ? RGB(59, 130, 246) : RGB(255, 255, 255));
+    pOld = (HPEN)SelectObject(dc, bordo);
+    HBRUSH bOld = (HBRUSH)SelectObject(dc, pieno);
+    RoundRect(dc, cx, cy, cx + lato, cy + lato, 5, 5);
+    if (f.spuntata)
+    {
+        HPEN segno = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        SelectObject(dc, segno);
+        const POINT v[3] = { { cx + 4, cy + 9 }, { cx + 8, cy + 13 }, { cx + 14, cy + 5 } };
+        Polyline(dc, v, 3);
+        SelectObject(dc, bordo);
+        DeleteObject(segno);
+    }
+    SelectObject(dc, bOld);
+    SelectObject(dc, pOld);
+    DeleteObject(bordo);
+    DeleteObject(pieno);
+
+    // Prima riga: numero, data, importo. Seconda riga: nomi e graffetta degli allegati
+    const int modo = g_hOrdina ? (int)SendMessage(g_hOrdina, CB_GETCURSEL, 0, 0) : PER_FORNITORE;
+    std::wstring titolo = L"N. " + (f.numero.empty() ? std::wstring(L"\u2014") : f.numero) + L" del " + f.DataItaliana();
+    if (f.documenti > 1) titolo += L" (lotto di " + std::to_wstring(f.documenti) + L")";
+    const std::wstring nomi = modo == PER_FORNITORE ? f.cessionarioDenominazione
+        : modo == PER_CLIENTE ? f.cedenteDenominazione
+        : f.cedenteDenominazione + L" \u2192 " + f.cessionarioDenominazione;
+    const std::wstring importo = f.ImportoItaliano();
+
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(30, 41, 59));
+    const int meta = (rc.top + rc.bottom) / 2;
+    const UINT stile = DT_SINGLELINE | DT_NOPREFIX;
+    HFONT fOld = (HFONT)SelectObject(dc, g_hFontBold);
+    RECT mis = { 0, 0, 0, 0 };
+    DrawTextW(dc, importo.c_str(), -1, &mis, stile | DT_CALCRECT);
+    RECT r1 = { rc.left + LARGHEZZA_SPUNTA, rc.top + 4, rc.right - 12, meta };
+    DrawTextW(dc, importo.c_str(), -1, &r1, stile | DT_RIGHT | DT_VCENTER);
+    r1.right -= mis.right + 12;
+    DrawTextW(dc, titolo.c_str(), -1, &r1, stile | DT_VCENTER | DT_END_ELLIPSIS);
+
+    RECT r2 = { rc.left + LARGHEZZA_SPUNTA, meta, rc.right - 12, rc.bottom - 4 };
+    if (f.allegati)
+    {
+        SelectObject(dc, g_hFontEmoji);
+        DrawTextW(dc, L"\U0001F4CE", -1, &r2, stile | DT_RIGHT | DT_VCENTER);
+        r2.right -= 28;
+    }
+    SelectObject(dc, g_hFontNormal);
+    SetTextColor(dc, RGB(71, 85, 105));
+    DrawTextW(dc, nomi.c_str(), -1, &r2, stile | DT_VCENTER | DT_END_ELLIPSIS);
+    SelectObject(dc, fOld);
+
+    if (d->itemState & ODS_FOCUS)
+    {
+        RECT fuoco = rc;
+        InflateRect(&fuoco, -2, -2);
+        DrawFocusRect(dc, &fuoco);
+    }
+}
+
+// ===========================================================================
+//  Visualizzazione
+// ===========================================================================
+static std::wstring EscapeHtml(const std::wstring& s)
+{
+    std::wstring o;
+    for (wchar_t c : s)
+    {
+        if (c == L'&') o += L"&amp;";
+        else if (c == L'<') o += L"&lt;";
+        else if (c == L'>') o += L"&gt;";
+        else if (c == L'"') o += L"&quot;";
+        else if (c == L'\'') o += L"&#39;";
+        else o += c;
+    }
+    return o;
+}
+
+// Foglio di stile da usare: le semplificate hanno un tracciato diverso e un foglio dedicato
+static std::wstring FoglioPer(const FatturaInfo& f)
+{
+    const std::wstring res = GetResourcesPath();
+    std::wstring x = g_lastXsltPath;
+    if (x.empty() || GetFileAttributesW(x.c_str()) == INVALID_FILE_ATTRIBUTES) x = res + L"FoglioStileAssoSoftware.xsl";
+    const std::wstring nome = Minuscolo(x.substr(x.find_last_of(L"\\/") + 1));
+    const bool perSemplificate = nome.find(L"vfsm10") != std::wstring::npos;
+    const bool perOrdinarie = nome.find(L"ministero") != std::wstring::npos || nome.find(L"asso") != std::wstring::npos ||
+                              nome.find(L"fatturapa") != std::wstring::npos;
+    if (f.semplificata && perOrdinarie) return res + L"Foglio_di_stile_VFSM10_v1.0.2.xsl";
+    if (!f.semplificata && perSemplificate) return res + L"FoglioStileAssoSoftware.xsl";
+    return x;
+}
+
+static bool HtmlFattura(int i, std::wstring& html)
+{
+    return i >= 0 && i < (int)g_fattureInfo.size() &&
+           g_pParser->Trasforma(g_fattureInfo[i].filePath, FoglioPer(g_fattureInfo[i]), html);
+}
+
+// I collegamenti contengono solo la posizione dell'allegato, mai percorsi o nomi presi dalla fattura
+static std::wstring BuildAttachmentsHtml()
+{
+    if (g_allegati.empty()) return L"";
+    std::wstring h = L"<div style=\"margin:20px 0;max-width:800px;padding:14px 16px;border:2px solid #3b82f6;border-radius:10px;"
+                     L"font-family:'Segoe UI',Arial,sans-serif;background:#eff6ff;\">"
+                     L"<p style=\"margin:0 0 10px 0;font-weight:bold;color:#2563eb;font-size:1em;\">&#128206; Allegati (" +
+                     std::to_wstring(g_allegati.size()) + L")</p><ul style=\"list-style:none;padding:0;margin:0;\">";
+    for (size_t i = 0; i < g_allegati.size(); ++i)
+    {
+        const AllegatoInfo& a = g_allegati[i];
+        const std::wstring n = std::to_wstring(i);
+        h += L"<li style=\"padding:7px 0;border-bottom:1px solid #bfdbfe;\"><a href=\"app://allegato-apri-" + n +
+             L"\" style=\"color:#2563eb;font-weight:600;text-decoration:none;\">&#128206; " + EscapeHtml(a.nome) + L"</a>";
+        if (!a.descrizione.empty())
+            h += L" <span style=\"color:#6b7280;font-size:0.9em;\"> - " + EscapeHtml(a.descrizione) + L"</span>";
+        h += L" &nbsp;<a href=\"app://allegato-salva-" + n + L"\" style=\"background:#dbeafe;color:#2563eb;padding:2px 8px;"
+             L"border-radius:10px;font-size:0.78em;font-weight:600;text-decoration:none;\">Salva con nome</a></li>";
+    }
+    return h + L"</ul></div>";
+}
+
+void MostraFattura(int i)
+{
+    if (i < 0 || i >= (int)g_fattureInfo.size()) return;
+    g_corrente = i;
+    HCURSOR vecchio = SetCursor(LoadCursor(NULL, IDC_WAIT));
+    g_allegati = g_fattureInfo[i].allegati ? g_pParser->EstraiAllegati(g_fattureInfo[i].filePath) : std::vector<AllegatoInfo>();
+
+    std::wstring html;
+    const bool ok = HtmlFattura(i, html);
+    if (!ok)
+        html = L"<html><head></head><body style=\"font-family:'Segoe UI',sans-serif;padding:3em\"><h2>Impossibile visualizzare la fattura</h2>"
+               L"<p>Il file non è più leggibile oppure il foglio di stile non è adatto.</p></body></html>";
+    size_t fine = html.rfind(L"</body>");
+    if (fine == std::wstring::npos) fine = html.rfind(L"</BODY>");
+    html.insert(fine == std::wstring::npos ? html.size() : fine, BuildAttachmentsHtml());
+
+    const std::wstring p = g_extractPath + L"vista.html";
+    FatturaViewer::SaveHTMLToFile(html, p);
+    if (g_hBrowserWnd) FatturaViewer::NavigateToHTML(g_hBrowserWnd, p);
+    SetCursor(vecchio);
+
+    std::wstring s = ok ? L"Fattura visualizzata" : L"Fattura non visualizzabile";
+    if (!g_allegati.empty()) s += L" | " + std::to_wstring(g_allegati.size()) + (g_allegati.size() == 1 ? L" allegato" : L" allegati");
+    Stato(s);
     UpdateNavButtons();
 }
 
-void OnApplySpecificStylesheet(HWND hWnd, const std::wstring& keyword)
+void MostraRiga(int riga)
 {
-    // Ottieni tutte le fatture selezionate
-    std::vector<int> selectedIndices = GetSelectedFattureIndices();
+    const int i = FatturaDellaRiga(riga);
+    if (i >= 0) MostraFattura(i);
+}
 
-    if (selectedIndices.empty())
+static void ImpostaZoom(int livello)
+{
+    g_zoomLevel = max(50, min(200, livello));
+    if (g_hBrowserWnd) FatturaViewer::SetZoom(g_hBrowserWnd, g_zoomLevel);
+    if (g_hLabelZoom) SetWindowTextW(g_hLabelZoom, (std::to_wstring(g_zoomLevel) + L"%").c_str());
+    if (g_hBtnZoomIn)  EnableWindow(g_hBtnZoomIn, g_zoomLevel < 200);
+    if (g_hBtnZoomOut) EnableWindow(g_hBtnZoomOut, g_zoomLevel > 50);
+}
+
+void OnApplySpecificStylesheet(HWND hWnd, const std::wstring& nomeFile)
+{
+    const std::wstring p = GetResourcesPath() + nomeFile;
+    if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
-        MessageBoxW(hWnd, L"Seleziona prima una fattura dalla lista!", L"Attenzione", MB_OK | MB_ICONWARNING);
+        MessageBoxW(hWnd, (L"Foglio di stile non trovato:\n" + p).c_str(), L"Errore", MB_OK | MB_ICONERROR);
         return;
     }
+    g_lastXsltPath = p;
+    SaveStylesheetPreference(p);
+    Stato(L"Foglio di stile: " + nomeFile);
+    MostraFattura(g_corrente);
+}
 
-    // Cerca il foglio di stile per keyword nella cartella Resources
-    std::wstring resourcesPath = GetResourcesPath();
-    std::wstring searchPattern = resourcesPath + L"*" + keyword + L"*.xsl";
+// ===========================================================================
+//  Stampa e PDF
+// ===========================================================================
+static std::wstring NomePdf(const FatturaInfo& f)
+{
+    return NomeFileSicuro(f.cedenteDenominazione + L" - Fattura " + f.numero + L" del " + f.data) + L".pdf";
+}
 
-    WIN32_FIND_DATAW findData;
-    HANDLE hFind = FindFirstFileW(searchPattern.c_str(), &findData);
+static bool ScegliFatture(HWND hWnd, std::vector<int>& scelte)
+{
+    if (g_occupato) return false;
+    scelte = FattureScelte();
+    if (scelte.empty())
+        MessageBoxW(hWnd, L"Seleziona o spunta almeno una fattura nell'elenco.", L"Nessuna fattura scelta", MB_OK | MB_ICONINFORMATION);
+    return !scelte.empty();
+}
 
-    std::wstring xsltPath;
-    if (hFind != INVALID_HANDLE_VALUE)
+static bool EdgePresente(HWND hWnd)
+{
+    if (!Esportazione::TrovaEdge().empty()) return true;
+    MessageBoxW(hWnd, L"Per creare i PDF e stampare serve Microsoft Edge, che non risulta installato.", L"Microsoft Edge non trovato", MB_OK | MB_ICONWARNING);
+    return false;
+}
+
+static void FirmaSeAttiva(HWND hWnd, const std::wstring& pdf, const PdfSignConfig& cfg, bool& avvisato)
+{
+    if (!cfg.enabled) return;
+    std::wstring err;
+    if (!PdfSigner::SignPdf(pdf, cfg, err) && !avvisato)
     {
-        xsltPath = resourcesPath + findData.cFileName;
-        FindClose(hFind);
-    }
-
-    if (xsltPath.empty() || GetFileAttributesW(xsltPath.c_str()) == INVALID_FILE_ATTRIBUTES)
-    {
-        std::wstring msg = L"Foglio di stile '" + keyword + L"' non trovato nella cartella Resources!";
-        MessageBoxW(hWnd, msg.c_str(), L"Errore", MB_OK | MB_ICONERROR);
-        return;
-    }
-
-    g_lastXsltPath = xsltPath;
-    SaveStylesheetPreference(xsltPath);
-
-    if (g_hStatusBar)
-    {
-        std::wstring statusMsg = L"Foglio di stile: " + std::wstring(findData.cFileName);
-        SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)statusMsg.c_str());
-    }
-
-    if (selectedIndices.size() == 1)
-    {
-        // Selezione singola - comportamento normale
-        g_currentXmlPath = g_fattureInfo[selectedIndices[0]].filePath;
-        OnApplyStylesheet(hWnd);
-    }
-    else
-    {
-        // Selezione multipla - visualizza tutte in sequenza
-        OnApplyStylesheetMultiple(hWnd, xsltPath, selectedIndices);
+        avvisato = true;
+        MessageBoxW(hWnd, (L"Errore durante la firma del PDF:\n" + err + L"\n\nIl PDF è stato salvato senza firma.").c_str(), L"Avviso", MB_OK | MB_ICONWARNING);
     }
 }
 
-std::wstring FindEdgePath()
+// Prepara l'HTML di tutte le fatture indicate. Le fatture non trasformabili finiscono in "falliti".
+static std::vector<std::wstring> PreparaHtml(const std::vector<int>& scelte, std::vector<std::wstring>& falliti, Avanzamento* av)
 {
-    WCHAR buffer[MAX_PATH];
-    const wchar_t* paths[] = {
-        L"%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe",
-        L"%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe",
-        L"%LocalAppData%\\Microsoft\\Edge\\Application\\msedge.exe"
-    };
-    for (const auto& p : paths)
+    std::vector<std::wstring> html;
+    for (size_t k = 0; k < scelte.size(); ++k)
     {
-        ExpandEnvironmentStringsW(p, buffer, MAX_PATH);
-        if (GetFileAttributesW(buffer) != INVALID_FILE_ATTRIBUTES)
-            return std::wstring(buffer);
+        if (av)
+        {
+            av->Passo(k, scelte.size(), L"Preparazione " + std::to_wstring(k + 1) + L" di " + std::to_wstring(scelte.size()));
+            if (!av->Continua()) return {};
+        }
+        std::wstring h;
+        if (HtmlFattura(scelte[k], h)) html.push_back(std::move(h));
+        else falliti.push_back(g_fattureInfo[scelte[k]].nomeOriginale);
     }
-    return L"";
+    return html;
 }
 
-std::wstring ExtractBodyContent(const std::wstring& html)
+static void AvvisaFalliti(HWND hWnd, const std::vector<std::wstring>& falliti)
 {
-    size_t bodyStart = html.find(L"<body");
-    if (bodyStart == std::wstring::npos)
-        bodyStart = html.find(L"<BODY");
-    if (bodyStart == std::wstring::npos)
-        return html;
-    size_t gt = html.find(L">", bodyStart);
-    if (gt == std::wstring::npos)
-        return html;
-    size_t bodyEnd = html.find(L"</body>");
-    if (bodyEnd == std::wstring::npos)
-        bodyEnd = html.find(L"</BODY>");
-    if (bodyEnd == std::wstring::npos)
-        return html;
-    return html.substr(gt + 1, bodyEnd - gt - 1);
+    if (!falliti.empty())
+        MessageBoxW(hWnd, (L"Non è stato possibile preparare:\n" + ElencoNomi(falliti)).c_str(), L"Attenzione", MB_OK | MB_ICONWARNING);
 }
 
-void OnPrintToPDF(HWND hWnd)
+void OnSalvaPdfUnico(HWND hWnd)
 {
-    std::vector<int> selectedIndices = GetSelectedFattureIndices();
-    if (selectedIndices.empty())
+    std::vector<int> scelte;
+    if (!ScegliFatture(hWnd, scelte) || !EdgePresente(hWnd)) return;
+    const std::wstring dest = DialogoSalva(hWnd, L"Salva in PDF",
+        scelte.size() == 1 ? NomePdf(g_fattureInfo[scelte[0]]) : std::wstring(L"Fatture.pdf"), GUID_PDF);
+    if (dest.empty()) return;
+
+    g_occupato = true;
+    std::vector<std::wstring> falliti;
+    bool ok = false, annullato = false;
     {
-        MessageBoxW(hWnd, L"Seleziona almeno una fattura dalla lista!", L"Attenzione", MB_OK | MB_ICONWARNING);
-        return;
-    }
-
-    if (!g_pParser)
-        return;
-
-    if (g_lastXsltPath.empty() || GetFileAttributesW(g_lastXsltPath.c_str()) == INVALID_FILE_ATTRIBUTES)
-    {
-        if (DialogBox(hInst, MAKEINTRESOURCE(IDD_STYLESHEET_SELECTOR), hWnd, StylesheetSelector) != IDOK || g_lastXsltPath.empty())
-            return;
-    }
-
-    HCURSOR hOldCursor = SetCursor(LoadCursor(NULL, IDC_WAIT));
-    if (g_hStatusBar)
-    {
-        SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Generazione PDF in corso...");
-        UpdateWindow(g_hStatusBar);
-    }
-
-    std::vector<std::wstring> htmlContents;
-    size_t total = selectedIndices.size();
-
-    for (size_t i = 0; i < total; i++)
-    {
-        int fatIdx = selectedIndices[i];
-        if (g_hStatusBar)
+        Avanzamento av(hWnd, L"Creazione del PDF");
+        const std::vector<std::wstring> html = PreparaHtml(scelte, falliti, &av);
+        if (!html.empty())
         {
-            std::wstring msg = L"Elaborazione fattura " + std::to_wstring(i + 1) + L" di " + std::to_wstring(total) + L"...";
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)msg.c_str());
-            UpdateWindow(g_hStatusBar);
+            const std::wstring p = g_extractPath + L"stampa.html";
+            FatturaViewer::SaveHTMLToFile(Esportazione::UnisciHtml(html), p);
+            av.Passo(scelte.size(), scelte.size(), L"Scrittura del PDF...");
+            ok = Esportazione::CreaPdf(p, dest, g_extractPath, [&] { return av.Continua(); });
         }
-        if (!g_pParser->LoadXmlFile(g_fattureInfo[fatIdx].filePath))
-            continue;
-        std::wstring htmlOutput;
-        if (!g_pParser->ApplyXsltTransform(g_lastXsltPath, htmlOutput))
-            continue;
-        htmlContents.push_back(htmlOutput);
+        annullato = av.Annullato();
     }
-
-    SetCursor(hOldCursor);
-
-    if (htmlContents.empty())
+    g_occupato = false;
+    AvvisaFalliti(hWnd, falliti);
+    if (ok)
     {
-        MessageBoxW(hWnd, L"Errore nella generazione HTML per le fatture selezionate!", L"Errore", MB_OK | MB_ICONERROR);
-        return;
+        PdfSignConfig cfg;
+        bool avvisato = false;
+        if (PdfSigner::LoadConfig(cfg)) FirmaSeAttiva(hWnd, dest, cfg, avvisato);
+        Notifica(L"PDF salvato", L"success");
+        ShellExecuteW(hWnd, L"open", dest.c_str(), NULL, NULL, SW_SHOWNORMAL);
     }
+    else if (annullato) Stato(L"Creazione del PDF annullata");
+    else MessageBoxW(hWnd, (L"Impossibile creare il PDF:\n" + dest + L"\n\nControlla che il file non sia aperto in un altro programma.").c_str(),
+                     L"PDF non creato", MB_OK | MB_ICONERROR);
+}
 
-    // Genera HTML singolo o combinato con page-break
-    std::wstring htmlPath = g_extractPath + L"fatture_pdf_temp.html";
+void OnSalvaPdfSeparati(HWND hWnd)
+{
+    std::vector<int> scelte;
+    if (!ScegliFatture(hWnd, scelte) || !EdgePresente(hWnd)) return;
+    const std::vector<std::wstring> c = DialogoApri(hWnd, L"Cartella in cui salvare i PDF", true, GUID_PDF);
+    if (c.empty()) return;
 
-    if (htmlContents.size() == 1)
+    g_occupato = true;
+    std::vector<std::wstring> falliti;
+    size_t creati = 0;
     {
-        FatturaViewer::SaveHTMLToFile(htmlContents[0], htmlPath);
-    }
-    else
-    {
-        const std::wstring& first = htmlContents[0];
-        size_t headStart = first.find(L"<head");
-        size_t headEnd   = first.find(L"</head>");
-        std::wstring combined = L"<!DOCTYPE html><html lang=\"it\">";
-        if (headStart != std::wstring::npos && headEnd != std::wstring::npos)
-            combined += first.substr(headStart, headEnd - headStart + 7);
-        else
-            combined += L"<head><meta charset=\"UTF-8\"></head>";
-        combined += L"<body style=\"margin:0;padding:0;\">";
-        combined += L"<style>@media print{.pfb{page-break-after:always;}}</style>";
-        for (size_t i = 0; i < htmlContents.size(); i++)
+        Avanzamento av(hWnd, L"Creazione dei PDF");
+        PdfSignConfig cfg;
+        bool avvisato = false;
+        const bool firma = PdfSigner::LoadConfig(cfg) && cfg.enabled;
+        for (size_t k = 0; k < scelte.size() && av.Continua(); ++k)
         {
-            combined += L"<div>" + ExtractBodyContent(htmlContents[i]) + L"</div>";
-            if (i < htmlContents.size() - 1)
-                combined += L"<div class=\"pfb\"></div>";
-        }
-        combined += L"</body></html>";
-        FatturaViewer::SaveHTMLToFile(combined, htmlPath);
-    }
-
-    // Converti HTML in PDF tramite Microsoft Edge (headless)
-    std::wstring edgePath = FindEdgePath();
-    std::wstring pdfPath  = g_extractPath + L"FattureSelezionate.pdf";
-    DeleteFileW(pdfPath.c_str());
-
-    if (!edgePath.empty())
-    {
-        std::wstring fileUrl = L"file:///" + htmlPath;
-        for (auto& c : fileUrl)
-            if (c == L'\\') c = L'/';
-
-        // Parametri Edge con metadati PDF per ridurre avvisi di sicurezza
-        std::wstring params = L"--headless=new --disable-gpu --no-margins --no-pdf-header-footer "
-            L"--enable-features=NetworkService,NetworkServiceInProcess "
-            L"--disable-features=IsolateOrigins,site-per-process "
-            L"--print-to-pdf=\"" + pdfPath + L"\" \"" + fileUrl + L"\"";
-
-        SHELLEXECUTEINFOW sei = { sizeof(sei) };
-        sei.fMask        = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NO_CONSOLE;
-        sei.lpVerb       = NULL;
-        sei.lpFile       = edgePath.c_str();
-        sei.lpParameters = params.c_str();
-        sei.nShow        = SW_HIDE;
-
-        hOldCursor = SetCursor(LoadCursor(NULL, IDC_WAIT));
-        if (ShellExecuteExW(&sei))
-        {
-            WaitForSingleObject(sei.hProcess, 30000);
-            CloseHandle(sei.hProcess);
-        }
-        SetCursor(hOldCursor);
-
-        if (GetFileAttributesW(pdfPath.c_str()) != INVALID_FILE_ATTRIBUTES)
-        {
-            // Firma il PDF se configurato
-            PdfSignConfig signConfig;
-            if (PdfSigner::LoadConfig(signConfig) && signConfig.enabled)
+            const FatturaInfo& f = g_fattureInfo[scelte[k]];
+            av.Passo(k, scelte.size(), L"PDF " + std::to_wstring(k + 1) + L" di " + std::to_wstring(scelte.size()));
+            std::wstring h;
+            const std::wstring p = g_extractPath + L"stampa.html";
+            const std::wstring dest = Esportazione::PercorsoLibero(c[0], NomePdf(f));
+            bool ok = HtmlFattura(scelte[k], h);
+            if (ok)
             {
-                if (g_hStatusBar)
-                {
-                    SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Firma digitale del PDF in corso...");
-                    UpdateWindow(g_hStatusBar);
-                }
-
-                std::wstring errorMsg;
-                hOldCursor = SetCursor(LoadCursor(NULL, IDC_WAIT));
-                bool signSuccess = PdfSigner::SignPdf(pdfPath, signConfig, errorMsg);
-                SetCursor(hOldCursor);
-
-                if (!signSuccess)
-                {
-                    std::wstring msg = L"Errore durante la firma del PDF:\n" + errorMsg + 
-                                      L"\n\nIl PDF non firmato sarà comunque aperto.";
-                    MessageBoxW(hWnd, msg.c_str(), L"Avviso", MB_OK | MB_ICONWARNING);
-                }
-                else
-                {
-                    if (g_hStatusBar)
-                        SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"PDF firmato digitalmente");
-                    if (g_hBrowserWnd)
-                        FatturaViewer::ShowNotification(g_hBrowserWnd, L"PDF firmato digitalmente", L"success");
-                }
+                FatturaViewer::SaveHTMLToFile(Esportazione::UnisciHtml({ h }), p);
+                ok = Esportazione::CreaPdf(p, dest, g_extractPath, [&] { return av.Continua(); });
             }
-
-            ShellExecuteW(hWnd, L"open", pdfPath.c_str(), NULL, NULL, SW_SHOW);
-            if (g_hStatusBar)
-                SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"PDF generato e aperto");
-            if (g_hBrowserWnd)
-                FatturaViewer::ShowNotification(g_hBrowserWnd, L"PDF generato e aperto con successo", L"success");
-        }
-        else
-        {
-            ShellExecuteW(hWnd, L"open", htmlPath.c_str(), NULL, NULL, SW_SHOW);
-            if (g_hStatusBar)
-                SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Apertura HTML nel browser predefinito");
+            if (av.Annullato()) break;
+            if (!ok) { falliti.push_back(f.nomeOriginale); continue; }
+            ++creati;
+            if (firma) FirmaSeAttiva(hWnd, dest, cfg, avvisato);
         }
     }
-    else
-    {
-        ShellExecuteW(hWnd, L"open", htmlPath.c_str(), NULL, NULL, SW_SHOW);
-        if (g_hStatusBar)
-            SendMessage(g_hStatusBar, SB_SETTEXT, 0, (LPARAM)L"Edge non trovato: apertura HTML nel browser");
-    }
+    g_occupato = false;
+    AvvisaFalliti(hWnd, falliti);
+    Notifica(std::to_wstring(creati) + L" PDF salvati", creati ? L"success" : L"warning");
+    if (creati) ShellExecuteW(hWnd, L"open", c[0].c_str(), NULL, NULL, SW_SHOWNORMAL);
 }
 
-// OnPrintAll rimossa: usare OnPrintToPDF (seleziona tutte le fatture per stampare tutto)
-void OnPrintAll(HWND hWnd)
+void OnStampa(HWND hWnd)
 {
-    // Seleziona tutte le fatture e stampa come PDF
-    if (g_hListBox && !g_fattureInfo.empty())
+    std::vector<int> scelte;
+    if (!ScegliFatture(hWnd, scelte) || !EdgePresente(hWnd)) return;
+    g_occupato = true;
+    std::vector<std::wstring> falliti, html;
     {
-        SendMessage(g_hListBox, LB_SETSEL, TRUE, -1);
-        OnPrintToPDF(hWnd);
+        Avanzamento av(hWnd, L"Preparazione della stampa");
+        html = PreparaHtml(scelte, falliti, &av);
     }
+    g_occupato = false;
+    AvvisaFalliti(hWnd, falliti);
+    if (html.empty()) return;
+    std::wstring h = Esportazione::UnisciHtml(html);
+    // La finestra di Edge propone subito la stampa e si chiude quando è finita
+    h.insert(h.rfind(L"</body>"), L"<script>addEventListener('afterprint',function(){close()});"
+                                  L"addEventListener('load',function(){setTimeout(function(){print()},300)});</script>");
+    static int n = 0;
+    const std::wstring p = g_extractPath + L"stampante" + std::to_wstring(++n) + L".html";
+    FatturaViewer::SaveHTMLToFile(h, p);
+    if (Esportazione::ApriStampa(p)) Stato(L"Scegli la stampante nella finestra di Edge");
+    else MessageBoxW(hWnd, L"Impossibile avviare la stampa.", L"Stampa", MB_OK | MB_ICONERROR);
 }
 
-    // Crea un'icona badge moderna: rettangolo arrotondato con gradiente, bordo e ombra testo
+// ===========================================================================
+//  Allegati
+// ===========================================================================
+static bool Eseguibile(const std::wstring& nome)
+{
+    // Solo i tipi noti come innocui si aprono con un clic
+    static const std::set<std::wstring> sicuri = { L"pdf", L"png", L"jpg", L"jpeg", L"gif", L"bmp", L"tif", L"tiff", L"webp",
+        L"txt", L"csv", L"xml", L"log", L"rtf", L"doc", L"docx", L"xls", L"xlsx", L"ods", L"odt", L"ppt", L"pptx",
+        L"zip", L"7z", L"rar", L"p7m", L"eml", L"msg" };
+    const size_t punto = nome.find_last_of(L'.');
+    return punto == std::wstring::npos || !sicuri.count(Minuscolo(nome.substr(punto + 1)));
+}
+
+static void OnSalvaAllegato(HWND hWnd, size_t i)
+{
+    if (i >= g_allegati.size()) return;
+    const AllegatoInfo a = g_allegati[i];
+    const std::wstring p = DialogoSalva(hWnd, L"Salva allegato", a.nome, GUID_ALLEGATI);
+    if (p.empty()) return;
+    if (ScriviFile(p, a.dati.data(), a.dati.size())) Notifica(L"Allegato salvato", L"success");
+    else MessageBoxW(hWnd, (L"Impossibile scrivere il file:\n" + p).c_str(), L"Allegato", MB_OK | MB_ICONERROR);
+}
+
+static void OnApriAllegato(HWND hWnd, size_t i)
+{
+    if (i >= g_allegati.size()) return;
+    const AllegatoInfo& a = g_allegati[i];
+    if (Eseguibile(a.nome))
+    {
+        if (MessageBoxW(hWnd, (L"\"" + a.nome + L"\" è di un tipo che può contenere un programma, quindi non viene aperto direttamente.\n\n"
+                               L"Vuoi salvarlo?").c_str(), L"Allegato", MB_YESNO | MB_ICONWARNING) == IDYES)
+            OnSalvaAllegato(hWnd, i);
+        return;
+    }
+    static int n = 0;
+    const std::wstring dir = g_extractPath + L"allegato" + std::to_wstring(++n) + L"\\";
+    CreateDirectoryW(dir.c_str(), NULL);
+    const std::wstring p = dir + a.nome;
+    if (!ScriviFile(p, a.dati.data(), a.dati.size()) || (INT_PTR)ShellExecuteW(hWnd, L"open", p.c_str(), NULL, NULL, SW_SHOWNORMAL) <= 32)
+        MessageBoxW(hWnd, L"Nessun programma disponibile per aprire questo file.\nPuoi salvarlo con \"Salva con nome\".", L"Allegato", MB_OK | MB_ICONWARNING);
+}
+
+void OnSalvaAllegati(HWND hWnd)
+{
+    std::vector<int> scelte;
+    if (!ScegliFatture(hWnd, scelte)) return;
+    scelte.erase(std::remove_if(scelte.begin(), scelte.end(), [](int i) { return g_fattureInfo[i].allegati == 0; }), scelte.end());
+    if (scelte.empty())
+    {
+        MessageBoxW(hWnd, L"Le fatture scelte non contengono allegati.", L"Allegati", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    const std::vector<std::wstring> c = DialogoApri(hWnd, L"Cartella in cui salvare gli allegati", true, GUID_ALLEGATI);
+    if (c.empty()) return;
+    size_t salvati = 0, errori = 0;
+    g_occupato = true;
+    {
+        Avanzamento av(hWnd, L"Salvataggio degli allegati");
+        for (size_t k = 0; k < scelte.size() && av.Continua(); ++k)
+        {
+            av.Passo(k, scelte.size(), L"Fattura " + std::to_wstring(k + 1) + L" di " + std::to_wstring(scelte.size()));
+            for (const AllegatoInfo& a : g_pParser->EstraiAllegati(g_fattureInfo[scelte[k]].filePath))
+                ScriviFile(Esportazione::PercorsoLibero(c[0], a.nome), a.dati.data(), a.dati.size()) ? ++salvati : ++errori;
+        }
+    }
+    g_occupato = false;
+    Notifica(std::to_wstring(salvati) + L" allegati salvati", errori ? L"warning" : L"success");
+    if (errori) MessageBoxW(hWnd, (std::to_wstring(errori) + L" allegati non sono stati salvati.").c_str(), L"Allegati", MB_OK | MB_ICONWARNING);
+}
+
+// ===========================================================================
+//  Uso da riga di comando, senza finestre
+//    FatturaView.exe --pdf uscita.pdf file_o_cartelle...
+//    FatturaView.exe --elenco uscita.txt file_o_cartelle...   (testo separato da tabulazioni)
+// ===========================================================================
+static std::wstring PercorsoCompleto(const std::wstring& p)
+{
+    wchar_t b[32768];
+    const DWORD n = GetFullPathNameW(p.c_str(), 32768, b, NULL);
+    return n && n < 32768 ? std::wstring(b, n) : p;
+}
+
+static int EseguiDaRigaDiComando(const std::vector<std::wstring>& arg)
+{
+    if (arg.size() < 3) return 1;
+    const std::wstring uscita = PercorsoCompleto(arg[1]);
+    std::vector<std::wstring> percorsi;
+    for (size_t i = 2; i < arg.size(); ++i) percorsi.push_back(PercorsoCompleto(arg[i]));
+    EsitoCaricamento e = g_pParser->Carica(percorsi);
+    g_fattureInfo = e.fatture;
+
+    if (arg[0] == L"--elenco")
+    {
+        std::wstring t;
+        for (const FatturaInfo& f : e.fatture)
+        {
+            t += L"FATTURA\t" + f.nomeOriginale + L"\t" + f.numero + L"\t" + f.DataItaliana() + L"\t" + f.cedenteDenominazione + L"\t" +
+                 f.cessionarioDenominazione + L"\t" + f.ImportoItaliano() + L"\t" + (f.semplificata ? L"semplificata" : L"ordinaria") + L"\r\n";
+            for (const AllegatoInfo& a : g_pParser->EstraiAllegati(f.filePath))
+                t += L"ALLEGATO\t" + a.nome + L"\t" + std::to_wstring(a.dati.size()) + L"\r\n";
+        }
+        for (const std::wstring& n : e.errori) t += L"ILLEGGIBILE\t" + n + L"\r\n";
+        t += L"IGNORATI\t" + std::to_wstring(e.ignorati) + L"\r\n";
+        FatturaViewer::SaveHTMLToFile(t, uscita);
+        return e.fatture.empty() ? 1 : 0;
+    }
+
+    std::vector<int> tutte(e.fatture.size());
+    std::iota(tutte.begin(), tutte.end(), 0);
+    std::vector<std::wstring> falliti;
+    const std::vector<std::wstring> html = PreparaHtml(tutte, falliti, nullptr);
+    if (html.empty()) return 1;
+    const std::wstring p = g_extractPath + L"stampa.html";
+    FatturaViewer::SaveHTMLToFile(Esportazione::UnisciHtml(html), p);
+    return Esportazione::CreaPdf(p, uscita, g_extractPath) && falliti.empty() ? 0 : 1;
+}
+
 static HICON CreateBadgeIcon(int size, COLORREF bgColor, const wchar_t* text)
 {
     HDC hScreenDC = GetDC(NULL);
@@ -3032,17 +2658,40 @@ HWND CreateToolbar(HWND hParent, HINSTANCE hInst)
     HICON hIconPdf = CreateBadgeIcon(iconSize, RGB(245, 158, 11), L"PDF");
     if (hIconPdf) { ImageList_AddIcon(hImageList, hIconPdf); DestroyIcon(hIconPdf); }
 
+    // Indici 4-6: cartella, stampante (icone di sistema), allegati
+    for (SHSTOCKICONID id : { SIID_FOLDER, SIID_PRINTER })
+    {
+        SHSTOCKICONINFO si = {};
+        si.cbSize = sizeof(si);
+        if (SUCCEEDED(SHGetStockIconInfo(id, SHGSI_ICON | SHGSI_LARGEICON, &si)))
+        {
+            ImageList_AddIcon(hImageList, si.hIcon);
+            DestroyIcon(si.hIcon);
+        }
+        else ImageList_AddIcon(hImageList, LoadIcon(NULL, IDI_APPLICATION));
+    }
+    HICON hIconAll = CreateDocumentBadgeIcon(iconSize, RGB(100, 116, 139), L"+");
+    if (hIconAll) { ImageList_AddIcon(hImageList, hIconAll); DestroyIcon(hIconAll); }
+
+    // Indice 7: foglio di stile personalizzato
+    HICON hIconX = CreateDocumentBadgeIcon(iconSize, RGB(139, 92, 246), L"X");
+    if (hIconX) { ImageList_AddIcon(hImageList, hIconX); DestroyIcon(hIconX); }
+
     SendMessage(hToolbar, TB_SETIMAGELIST, 0, (LPARAM)hImageList);
     SendMessage(hToolbar, TB_SETBUTTONSIZE, 0, MAKELONG(48, 48));
 
     // Pulsanti con indici image list (0=Apri, 1=Ministero, 2=Assosoftware, 3=Stampa)
     TBBUTTON tbb[] = {
         {0, IDM_OPEN_ZIP, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Apri"},
+        {4, IDM_APRI_CARTELLA, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Cartella"},
         {0, 0, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0},
         {1, IDM_APPLY_MINISTERO, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Ministero"},
         {2, IDM_APPLY_ASSOSOFTWARE, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Assosoftware"},
+        {7, IDM_SETTINGS_SELECT_STYLESHEET, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Foglio..."},
         {0, 0, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0},
-        {3, IDM_PRINT_SELECTED, TBSTATE_ENABLED, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Stampa PDF"},
+        {5, IDM_PRINT_SELECTED, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Stampa"},
+        {3, IDM_PDF_UNICO, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Salva PDF"},
+        {6, IDM_SALVA_ALLEGATI, 0, BTNS_AUTOSIZE | BTNS_SHOWTEXT, {0}, 0, (INT_PTR)L"Allegati"},
     };
 
     SendMessage(hToolbar, TB_ADDBUTTONS, sizeof(tbb) / sizeof(TBBUTTON), (LPARAM)&tbb);
