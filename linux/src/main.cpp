@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QIcon>
 #include <QLibraryInfo>
+#include <QNetworkProxyFactory>
 #include <QTimer>
 #include <QTranslator>
 #include <QUrl>
@@ -41,6 +42,7 @@ int main(int argc, char* argv[])
     app.setDesktopFileName("fatturaview");
     app.setWindowIcon(QIcon(":/icona.png"));
 
+    QNetworkProxyFactory::setUseSystemConfiguration(true);
     QLocale::setDefault(QLocale(QLocale::Italian, QLocale::Italy));
     QTranslator tr;
     if (tr.load("qtbase_it", QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
@@ -70,6 +72,7 @@ int main(int argc, char* argv[])
         return app.exec();
     }
     w.show();
+    QTimer::singleShot(2500, &w, [&] { w.controllaAggiornamenti(true); });
     if (!percorsi.isEmpty())
         QTimer::singleShot(0, &w, [&] { w.apriPercorsi(percorsi); });
     return app.exec();

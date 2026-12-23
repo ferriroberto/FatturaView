@@ -98,7 +98,7 @@ Depends: libc6 (>= ${GLIBC#GLIBC_}), libstdc++6, libgl1, libegl1, libfontconfig1
 Description: Visualizzatore di fatture elettroniche
  Apre fatture elettroniche XML, P7M e archivi ZIP, le mostra con i fogli di
  stile Ministero e Assosoftware, ne estrae gli allegati e le stampa o converte
- in PDF. Funziona senza inviare dati in rete.
+ in PDF. Le fatture non vengono mai inviate in rete.
 C
 dpkg-deb --root-owner-group -Zxz --build "$B" "$OUT/fatturaview_${VER}_amd64.deb" >/dev/null
 

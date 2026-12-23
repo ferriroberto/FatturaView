@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(FatturaView VERSION 1.4.1 LANGUAGES CXX)
+project(FatturaView VERSION 1.4.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,7 +16,7 @@ pkg_check_modules(XML REQUIRED IMPORTED_TARGET libxml-2.0 libxslt libzip)
 
 add_executable(fatturaview
     src/main.cpp src/MainWindow.cpp src/MainWindow.h src/WebSicuro.h
-    src/FatturaParser.cpp src/FatturaParser.h resources.qrc)
+    src/FatturaParser.cpp src/FatturaParser.h src/Aggiornamenti.cpp src/Aggiornamenti.h resources.qrc)
 target_compile_definitions(fatturaview PRIVATE FATTURAVIEW_VERSION="${PROJECT_VERSION}")
 target_compile_options(fatturaview PRIVATE -Wall -Wextra)
 target_link_libraries(fatturaview PRIVATE

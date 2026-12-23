@@ -6,7 +6,7 @@
 # =============================================================================
 
 param(
-    [string]$Version      = "1.4.1",
+    [string]$Version      = "1.4.2",
     [switch]$SkipBuild,
     # Firma digitale (opzionale) - fornire entrambi per attivare la firma
     [string]$CertPath     = "",
