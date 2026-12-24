@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>it.fatturaview.FatturaView</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>FatturaView</name>
+  <summary>Visualizzatore di fatture elettroniche</summary>
+  <developer id="it.fatturaview">
+    <name>Roberto Ferri</name>
+  </developer>
+  <developer_name>Roberto Ferri</developer_name>
+  <description>
+    <p>Apre le fatture elettroniche italiane XML e P7M, gli archivi ZIP e intere cartelle. Le mostra con i fogli di stile Ministero e Assosoftware, ne estrae gli allegati, le stampa e le salva in PDF.</p>
+    <p>Le fatture non vengono mai inviate in rete.</p>
+  </description>
+  <launchable type="desktop-id">fatturaview.desktop</launchable>
+  <icon type="stock">fatturaview</icon>
+  <url type="homepage">https://www.fatturaview.it</url>
+  <url type="bugtracker">https://github.com/ferriroberto/FatturaView/issues</url>
+  <url type="vcs-browser">https://github.com/ferriroberto/FatturaView</url>
+  <categories>
+    <category>Office</category>
+    <category>Finance</category>
+  </categories>
+  <provides>
+    <binary>fatturaview</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSIONE@" date="@DATA@"/>
+  </releases>
+</component>

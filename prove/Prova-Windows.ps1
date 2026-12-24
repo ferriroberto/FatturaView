@@ -33,6 +33,11 @@ Verifica "allegato PDF con estensione" (@($t -match "^ALLEGATO\tcopia\.pdf\t").C
 Verifica "allegato senza percorso" (@($t -match "^ALLEGATO\tlogo\.png\t").Count -eq 1)
 Verifica "allegato compresso"      ($t -contains "ALLEGATO`tnota.txt`t7")
 
+$i = (Get-Item $Exe).VersionInfo
+$v = [regex]::Match((Get-Content "$PSScriptRoot\..\FatturaView.cpp" -Raw), 'APP_VERSION L"([\d.]+)"').Groups[1].Value
+Verifica "autore nelle proprieta' del programma" ($i.CompanyName -eq "Roberto Ferri" -and $i.LegalCopyright -match "Roberto Ferri")
+Verifica "versione nelle proprieta': $($i.FileVersion)" ($i.FileVersion -eq $v -and "$($i.FileMajorPart).$($i.FileMinorPart).$($i.FileBuildPart)" -eq $v)
+
 $pdf = Join-Path $Uscita "fatture di prova.pdf"
 Verifica "PDF: codice di uscita"   ((Esegui @("--pdf", $pdf, $fatture)) -eq 0)
 Verifica "PDF creato"              ((Test-Path $pdf) -and (Get-Item $pdf).Length -gt 20000)

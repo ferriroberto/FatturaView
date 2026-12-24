@@ -96,7 +96,7 @@ HFONT g_hFontSearch = NULL;                     // Font più grande per la barra
 #define LARGHEZZA_ORDINA 150
 #define ALTEZZA_RIEPILOGO 24
 
-#define APP_VERSION L"1.4.3"
+#define APP_VERSION L"1.4.4"
 #define APP_AUTHOR L"Roberto Ferri"
 
 // Costanti per temi Windows 11 (alcune potrebbero non essere definite in vecchie versioni SDK)

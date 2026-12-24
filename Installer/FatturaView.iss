@@ -8,10 +8,10 @@
 #define AppFullName    "FatturaView - Visualizzatore Fatture Elettroniche"
 ; La versione arriva da Build-Installer.ps1 o dal workflow (/DAppVersion=...)
 #ifndef AppVersion
-  #define AppVersion   "1.4.3"
+  #define AppVersion   "1.4.4"
 #endif
 #define AppPublisher   "Roberto Ferri"
-#define AppURL         "https://github.com/ferriroberto/FatturaView"
+#define AppURL         "https://www.fatturaview.it"
 #define AppExeName     "FatturaView.exe"
 #define AppGUID        "{{55618536-2590-4AD9-ADA8-DEE56FFBB9EE}"
 
@@ -27,8 +27,19 @@ AppVerName={#AppFullName} {#AppVersion}
 AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}
-AppUpdatesURL={#AppURL}
+AppUpdatesURL=https://github.com/ferriroberto/FatturaView/releases/latest
 AppCopyright=Copyright (C) 2026 {#AppPublisher}
+
+; Dati mostrati nelle proprieta' del file di installazione
+VersionInfoVersion={#AppVersion}
+VersionInfoCompany={#AppPublisher}
+VersionInfoDescription=Installazione di {#AppName}
+VersionInfoProductName={#AppName}
+VersionInfoProductVersion={#AppVersion}
+VersionInfoCopyright=Copyright (C) 2026 {#AppPublisher}
+
+; Pagina di benvenuto, con il nome dell'autore
+DisableWelcomePage=no
 
 ; Percorso di installazione predefinito
 DefaultDirName={autopf}\{#AppName}
@@ -76,6 +87,12 @@ ShowLanguageDialog=auto
 [Languages]
 Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Messages]
+italian.WelcomeLabel2=Verra' installato [name/ver] sul computer.%n%nAutore: {#AppPublisher}%nSito: www.fatturaview.it%n%nSi consiglia di chiudere le altre applicazioni prima di continuare.
+english.WelcomeLabel2=This will install [name/ver] on your computer.%n%nAuthor: {#AppPublisher}%nWebsite: www.fatturaview.it%n%nIt is recommended that you close all other applications before continuing.
+; Scritta in basso in tutte le pagine
+BeveledMessage={#AppName} - {#AppPublisher}
 
 ; [Registry] rimosse associazioni file come richiesto dall'utente
 

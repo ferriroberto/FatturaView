@@ -62,12 +62,17 @@ for f in "$A"/plugins/*/*.so; do patchelf --set-rpath '$ORIGIN/../../lib' "$f"; 
 strip --strip-unneeded "$A/bin/fatturaview"
 chmod -R a+rX "$A"
 
+# Scheda con autore e descrizione, letta dai centri software (GNOME Software, Discover...)
+META="$W/it.fatturaview.FatturaView.metainfo.xml"
+sed "s/@VERSIONE@/$VER/; s/@DATA@/$(date -u +%F)/" "$LINUX/packaging/it.fatturaview.FatturaView.metainfo.xml" > "$META"
+
 GLIBC=$(find "$A" -type f \( -name '*.so*' -o -path '*/bin/fatturaview' -o -name QtWebEngineProcess \) -print0 | xargs -0 objdump -T 2>/dev/null | grep -oE 'GLIBC_2\.[0-9]+' | sort -Vu | tail -1)
 echo "glibc minima richiesta: $GLIBC"
 
 # --- AppImage ---------------------------------------------------------------
 D="$W/AppDir"; cp -r "$A" "$D"
 cp "$LINUX/packaging/fatturaview.desktop" "$LINUX/packaging/fatturaview.png" "$D/"
+mkdir -p "$D/usr/share/metainfo"; cp "$META" "$D/usr/share/metainfo/"
 ln -s fatturaview.png "$D/.DirIcon"; ln -s bin/fatturaview "$D/AppRun"
 rm "$D/AppRun"; printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/bin/fatturaview" "$@"\n' > "$D/AppRun"; chmod +x "$D/AppRun"
 RUNTIME=${RUNTIME:-$W/runtime}
@@ -81,15 +86,30 @@ cp -r "$A" "$R/opt/fatturaview"
 ln -s /opt/fatturaview/bin/fatturaview "$R/usr/bin/fatturaview"
 cp "$LINUX/packaging/fatturaview.desktop" "$R/usr/share/applications/"
 cp "$LINUX/packaging/fatturaview.png" "$R/usr/share/icons/hicolor/256x256/apps/"
+mkdir -p "$R/usr/share/metainfo"; cp "$META" "$R/usr/share/metainfo/"
 chmod -R u=rwX,go=rX "$R"
 
 # --- .deb -------------------------------------------------------------------
 B="$W/deb"; cp -r "$R" "$B"; mkdir "$B/DEBIAN"
+mkdir -p "$B/usr/share/doc/fatturaview"
+cat > "$B/usr/share/doc/fatturaview/copyright" <<C
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: FatturaView
+Upstream-Contact: Roberto Ferri
+Source: https://github.com/ferriroberto/FatturaView
+
+Files: *
+Copyright: 2026 Roberto Ferri
+License: Expat
+$(tail -n +5 "$LINUX/../LICENSE" | tr -d '\r' | sed 's/^$/./; s/^/ /')
+Comment: Librerie incluse e relative licenze: /opt/fatturaview/share/fatturaview/LICENZE-TERZE-PARTI.txt
+C
+chmod -R u=rwX,go=rX "$B/usr/share/doc"
 cat > "$B/DEBIAN/control" <<C
 Package: fatturaview
 Version: $VER
 Architecture: amd64
-Maintainer: Roberto Ferri <https://www.fatturaview.it>
+Maintainer: Roberto Ferri <73124515+ferriroberto@users.noreply.github.com>
 Installed-Size: $(du -sk "$R" | cut -f1)
 Section: office
 Priority: optional
@@ -99,6 +119,8 @@ Description: Visualizzatore di fatture elettroniche
  Apre fatture elettroniche XML, P7M e archivi ZIP, le mostra con i fogli di
  stile Ministero e Assosoftware, ne estrae gli allegati e le stampa o converte
  in PDF. Le fatture non vengono mai inviate in rete.
+ .
+ Autore: Roberto Ferri
 C
 dpkg-deb --root-owner-group -Zxz --build "$B" "$OUT/fatturaview_${VER}_amd64.deb" >/dev/null
 
@@ -110,6 +132,8 @@ Version: $VER
 Release: 1
 Summary: Visualizzatore di fatture elettroniche
 License: MIT AND LGPL-3.0-only
+Vendor: Roberto Ferri
+Packager: Roberto Ferri
 URL: https://www.fatturaview.it
 AutoReqProv: no
 Requires: $(for l in libGL.so.1 libEGL.so.1 libfontconfig.so.1 libfreetype.so.6 libglib-2.0.so.0 libdbus-1.so.3 libasound.so.2 libcups.so.2 libX11.so.6 libX11-xcb.so.1 libxcb.so.1 libXext.so.6 libexpat.so.1 libdrm.so.2 libgbm.so.1 libwayland-client.so.0 libwayland-cursor.so.0 libwayland-egl.so.1 libudev.so.1; do printf '%s()(64bit), ' $l; done)libc.so.6($GLIBC)(64bit)
@@ -119,6 +143,8 @@ Requires: $(for l in libGL.so.1 libEGL.so.1 libfontconfig.so.1 libfreetype.so.6 
 %description
 Apre fatture elettroniche XML, P7M e archivi ZIP, le mostra con i fogli di
 stile Ministero e Assosoftware, ne estrae gli allegati e le stampa o converte in PDF.
+
+Autore: Roberto Ferri
 %install
 cp -a $R/. %{buildroot}/
 %files
@@ -126,6 +152,7 @@ cp -a $R/. %{buildroot}/
 /usr/bin/fatturaview
 /usr/share/applications/fatturaview.desktop
 /usr/share/icons/hicolor/256x256/apps/fatturaview.png
+/usr/share/metainfo/it.fatturaview.FatturaView.metainfo.xml
 S
 rpmbuild -bb --quiet --define "_topdir $W/rpm" --define "_binary_payload w19.zstdio" "$W/f.spec"
 cp "$W"/rpm/RPMS/*/*.rpm "$OUT/"
