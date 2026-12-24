@@ -35,7 +35,7 @@ Il codice di uscita è 0 se l'operazione riesce, 1 altrimenti.
 
 ### Pubblicare una versione
 
-1. Cambia il numero in `APP_VERSION` (`FatturaView.cpp`), in `Installer/FatturaView.iss` e in `linux/CMakeLists.txt`, e aggiorna `NOTE_RILASCIO.md`.
+1. Cambia il numero in `APP_VERSION` (`FatturaView.cpp`), in `FatturaView.rc`, `Installer/FatturaView.iss` e in `linux/CMakeLists.txt`, e aggiorna `NOTE_RILASCIO.md`.
 2. Unisci in `main`: GitHub compila, prova e prepara la release in bozza con tutti i pacchetti.
 3. Prova i pacchetti della bozza e pubblicala. Da quel momento il programma propone l'aggiornamento agli utenti.
 

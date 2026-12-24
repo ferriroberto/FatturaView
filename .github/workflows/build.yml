@@ -114,9 +114,13 @@ jobs:
         shell: pwsh
         run: |
           $s = Get-Item dist/windows/*.exe
+          $s.VersionInfo | Format-List CompanyName, LegalCopyright, FileVersion, ProductName
+          if ($s.VersionInfo.CompanyName.Trim() -ne 'Roberto Ferri') { throw "Autore assente nell'installer" }
           $p = Start-Process $s -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
           if ($p.ExitCode) { throw "Installazione non riuscita: $($p.ExitCode)" }
           ./prove/Prova-Windows.ps1 -Exe "$env:ProgramFiles\FatturaView\FatturaView.exe" -Uscita esito-installato
+          $r = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -like 'FatturaView*'
+          if ($r.Publisher -ne 'Roberto Ferri') { throw "Autore assente in App installate" }
           Start-Process "$env:ProgramFiles\FatturaView\unins000.exe" -ArgumentList '/VERYSILENT','/NORESTART' -Wait
           Start-Sleep 3
           if (Test-Path "$env:ProgramFiles\FatturaView\FatturaView.exe") { throw "Disinstallazione non riuscita" }
