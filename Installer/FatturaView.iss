@@ -89,7 +89,7 @@ Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-italian.WelcomeLabel2=Verra' installato [name/ver] sul computer.%n%nAutore: {#AppPublisher}%nSito: www.fatturaview.it%n%nSi consiglia di chiudere le altre applicazioni prima di continuare.
+italian.WelcomeLabel2=Questa procedura installa [name/ver] sul computer.%n%nAutore: {#AppPublisher}%nSito: www.fatturaview.it%n%nSi consiglia di chiudere le altre applicazioni prima di continuare.
 english.WelcomeLabel2=This will install [name/ver] on your computer.%n%nAuthor: {#AppPublisher}%nWebsite: www.fatturaview.it%n%nIt is recommended that you close all other applications before continuing.
 ; Scritta in basso in tutte le pagine
 BeveledMessage={#AppName} - {#AppPublisher}
