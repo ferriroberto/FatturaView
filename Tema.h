@@ -21,6 +21,7 @@ namespace Tema
     // Barra del titolo e controlli di una finestra e di tutte le sue figlie
     void ApplicaA(HWND finestra);
     void ApplicaBarraDiStato(HWND barra);
+    void ApplicaSuggerimento(HWND casella);   // Testo grigio della casella di ricerca, leggibile sullo scuro
 
     // Messaggi dei dialoghi: se restituisce un valore diverso da 0 il messaggio è già gestito
     INT_PTR Dialogo(HWND h, UINT m, WPARAM w, LPARAM l);

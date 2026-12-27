@@ -18,6 +18,7 @@
 
 #if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ITA)
 LANGUAGE 16, 1
+#pragma code_page(65001)
 
 /////////////////////////////////////////////////////////////////////////////
 //
@@ -198,7 +199,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Configurazione Firma Digitale PDF"
 FONT 10, "Segoe UI"
 BEGIN
-    GROUPBOX        "Certificato Digitale",IDC_STATIC,16,12,408,100
+    GROUPBOX        "Certificato Digitale",IDC_STATIC,16,12,408,107
     CONTROL         "Abilita firma digitale automatica dei PDF",IDC_ENABLE_SIGNING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,28,28,220,12
     LTEXT           "Percorso certificato (.pfx/.p12):",IDC_STATIC,28,48,180,10
     EDITTEXT        IDC_CERT_PATH,28,62,320,16,ES_AUTOHSCROLL | ES_READONLY

@@ -406,6 +406,7 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
       if (g_hFontSearch)
           SendMessage(g_hSearchEdit, WM_SETFONT, (WPARAM)g_hFontSearch, TRUE);
       SendMessage(g_hSearchEdit, EM_SETCUEBANNER, TRUE, (LPARAM)L"\U0001F50D  Cerca nome, numero, data, importo...");
+      Tema::ApplicaSuggerimento(g_hSearchEdit);
    }
 
    g_hOrdina = CreateWindowExW(0, L"COMBOBOX", NULL,
@@ -619,6 +620,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 }
 
                 // Sfondo con angoli arrotondati
+                FillRect(pDIS->hDC, &pDIS->rcItem, Tema::Sfondo());
                 HBRUSH hBg = CreateSolidBrush(bgColor);
                 HPEN hBorder = CreatePen(PS_SOLID, 1, borderColor);
                 HBRUSH hOldBr = (HBRUSH)SelectObject(pDIS->hDC, hBg);
@@ -2663,7 +2665,7 @@ HWND CreateToolbar(HWND hParent, HINSTANCE hInst)
 {
     // Crea la toolbar con stile moderno
     HWND hToolbar = CreateWindowEx(0, TOOLBARCLASSNAME, NULL,
-        WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS | TBSTYLE_LIST,
+        WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS | TBSTYLE_LIST | CCS_NODIVIDER,
         0, 0, 0, 0,
         hParent, (HMENU)IDC_TOOLBAR, hInst, NULL);
 
@@ -3051,51 +3053,14 @@ INT_PTR CALLBACK LicenseDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
         text += L"Con la presente si concede gratuitamente a chiunque ottenga una copia di questo software e dei relativi file di documentazione (il 'Software'), il permesso di trattare il Software senza restrizioni, inclusi senza limitazione i diritti di usare, copiare, modificare, unire, pubblicare, distribuire, concedere in sublicenza e/o vendere copie del Software, e di permettere alle persone a cui il Software e' fornito di farlo, alle seguenti condizioni:\r\n\r\n";
         text += L"L'avviso di copyright di cui sopra e questo avviso di autorizzazione devono essere inclusi in tutte le copie o parti sostanziali del Software.\r\n\r\n";
         text += L"IL SOFTWARE VIENE FORNITO 'COSI' COM'E'', SENZA GARANZIE DI ALCUN TIPO, ESPLICITE O IMPLICITE, INCLUSE MA NON LIMITATE ALLE GARANZIE DI COMMERCIABILITA', IDONEITA' PER UNO SCOPO PARTICOLARE E NON VIOLAZIONE. IN NESSUN CASO GLI AUTORI O I DETENTORI DEL COPYRIGHT SARANNO RESPONSABILI PER QUALSIASI RECLAMO, DANNO O ALTRA RESPONSABILITA', SIA IN UN'AZIONE DI CONTRATTO, ILLECITO O ALTRO, DERIVANTE DA, O IN CONNESSIONE CON IL SOFTWARE O L'USO O ALTRI RAPPORTI NEL SOFTWARE.\r\n";
-        // Format nicer: add clear title, separators and paragraph spacing
+        // La casella di testo va a capo solo con \r\n, il file letto da disco ha solo \n
         std::wstring formatted;
-        formatted += L"MIT License\r\n";
-        formatted += L"\r\n";
-        formatted += L"Copyright (c) 2026 Roberto Ferri\r\n";
-        // Use plain ASCII separator to avoid rendering issues with some fonts
-        formatted += L"------------------------------------------------------------\r\n\r\n";
-
-        // Ensure paragraphs are separated by an empty line for readability
-        auto appendWithParagraphs = [&formatted](const std::wstring& src)
+        for (size_t i = 0; i < text.size(); ++i)
         {
-            // split on \r\n and rejoin ensuring single blank line between paragraphs
-            size_t pos = 0;
-            size_t len = src.length();
-            std::wstring paragraph;
-            for (size_t i = 0; i < len; ++i)
-            {
-                paragraph += src[i];
-                if (i + 1 < len && src[i] == L'\r' && src[i+1] == L'\n')
-                {
-                    // consume the \n as well
-                    ++i;
-                    // trim trailing spaces
-                    while (!paragraph.empty() && (paragraph.back() == L'\r' || paragraph.back() == L'\n'))
-                        paragraph.pop_back();
-                    // add paragraph and a blank line
-                    formatted += paragraph;
-                    formatted += L"\r\n\r\n";
-                    paragraph.clear();
-                }
-            }
-            if (!paragraph.empty())
-            {
-                formatted += paragraph;
-                formatted += L"\r\n\r\n";
-            }
-        };
-
-        appendWithParagraphs(text);
-
-        // Italian section header
-        formatted += L"--- Versione italiana (non ufficiale) ---\r\n\r\n";
-        // Build italian text from existing appended portion (we appended italian already in 'text')
-        // To avoid duplication if italian already included, append nothing extra here.
-
+            if (text[i] == L'\n' && (i == 0 || text[i - 1] != L'\r'))
+                formatted += L'\r';
+            formatted += text[i];
+        }
         SetDlgItemTextW(hDlg, IDC_LICENSE_TEXT, formatted.c_str());
         // Migliora la formattazione della casella di testo: usa un font leggibile e rendi read-only
         if (!hLicenseFont)
@@ -3121,8 +3086,9 @@ INT_PTR CALLBACK LicenseDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
             SendMessageW(hText, EM_SETSEL, 0, 0);
             SendMessageW(hText, EM_SCROLLCARET, 0, 0);
         }
-
-        return (INT_PTR)TRUE;
+        // Con il cursore nel testo Windows lo selezionerebbe tutto
+        SetFocus(GetDlgItem(hDlg, IDOK));
+        return (INT_PTR)FALSE;
     }
     case WM_COMMAND:
         if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL)

@@ -122,6 +122,30 @@ namespace
         return 0;
     }
 
+    // Il suggerimento di una casella vuota ha un grigio fisso, illeggibile sullo scuro: lo si ridisegna
+    LRESULT CALLBACK SuggerimentoProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR)
+    {
+        const LRESULT r = DefSubclassProc(h, m, w, l);
+        if (m != WM_PAINT || !g_scuro || GetWindowTextLengthW(h)) return r;
+        wchar_t testo[128] = L"";
+        if (!SendMessageW(h, EM_GETCUEBANNER, (WPARAM)testo, 128)) return r;
+        HideCaret(h);
+        HDC dc = GetDC(h);
+        RECT rc;
+        GetClientRect(h, &rc);
+        FillRect(dc, &rc, g_campo);
+        SendMessageW(h, EM_GETRECT, 0, (LPARAM)&rc);
+        HFONT font = (HFONT)SendMessageW(h, WM_GETFONT, 0, 0);
+        HFONT prima = font ? (HFONT)SelectObject(dc, font) : NULL;
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(148, 163, 184));
+        DrawTextW(dc, testo, -1, &rc, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        if (prima) SelectObject(dc, prima);
+        ReleaseDC(h, dc);
+        ShowCaret(h);
+        return r;
+    }
+
     // Messaggi con cui Windows chiede di disegnare la barra dei menu (non documentati, stabili da Vista in poi)
     const UINT WM_UAHDRAWMENU_ = 0x0091, WM_UAHDRAWMENUITEM_ = 0x0092;
     struct UahMenu { HMENU menu; HDC dc; DWORD flag; };
@@ -223,6 +247,8 @@ void Tema::ApplicaA(HWND h)
 }
 
 void Tema::ApplicaBarraDiStato(HWND b) { SetWindowSubclass(b, BarraDiStatoProc, 1, 0); }
+
+void Tema::ApplicaSuggerimento(HWND h) { SetWindowSubclass(h, SuggerimentoProc, 2, 0); }
 
 INT_PTR Tema::Dialogo(HWND h, UINT m, WPARAM w, LPARAM)
 {
