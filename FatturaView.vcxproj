@@ -138,6 +138,7 @@
     <ClInclude Include="ArchivioZip.h" />
     <ClInclude Include="AutoUpdater.h" />
     <ClInclude Include="Esportazione.h" />
+    <ClInclude Include="Tema.h" />
     <ClInclude Include="FatturaElettronicaParser.h" />
     <ClInclude Include="FatturaViewer.h" />
     <ClInclude Include="PdfSigner.h" />
@@ -150,6 +151,7 @@
     <ClCompile Include="ArchivioZip.cpp" />
     <ClCompile Include="AutoUpdater.cpp" />
     <ClCompile Include="Esportazione.cpp" />
+    <ClCompile Include="Tema.cpp" />
     <ClCompile Include="FatturaElettronicaParser.cpp" />
     <ClCompile Include="FatturaViewer.cpp" />
     <ClCompile Include="PdfSigner.cpp" />

@@ -18,14 +18,15 @@
 
 #if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ITA)
 LANGUAGE 16, 1
+#pragma code_page(65001)
 
 /////////////////////////////////////////////////////////////////////////////
 //
 // Versione e autore (Proprieta' > Dettagli). Il numero deve coincidere con APP_VERSION.
 //
 
-#define VERSIONE_NUMERI 1,4,4,0
-#define VERSIONE_TESTO  "1.4.4"
+#define VERSIONE_NUMERI 1,5,0,0
+#define VERSIONE_TESTO  "1.5.0"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION VERSIONE_NUMERI
@@ -109,6 +110,13 @@ BEGIN
         MENUITEM "&Ingrandisci\tCtrl++",                   IDM_ZOOM_IN
         MENUITEM "&Rimpicciolisci\tCtrl+-",                IDM_ZOOM_OUT
         MENUITEM "Dimensione &normale\tCtrl+0",            IDM_ZOOM_NORMALE
+        MENUITEM SEPARATOR
+        POPUP "&Tema"
+        BEGIN
+            MENUITEM "Come il &sistema",                   IDM_TEMA_SISTEMA
+            MENUITEM "&Chiaro",                            IDM_TEMA_CHIARO
+            MENUITEM "Sc&uro",                             IDM_TEMA_SCURO
+        END
     END
     POPUP "   &Strumenti"
     BEGIN
@@ -191,7 +199,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Configurazione Firma Digitale PDF"
 FONT 10, "Segoe UI"
 BEGIN
-    GROUPBOX        "Certificato Digitale",IDC_STATIC,16,12,408,100
+    GROUPBOX        "Certificato Digitale",IDC_STATIC,16,12,408,107
     CONTROL         "Abilita firma digitale automatica dei PDF",IDC_ENABLE_SIGNING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,28,28,220,12
     LTEXT           "Percorso certificato (.pfx/.p12):",IDC_STATIC,28,48,180,10
     EDITTEXT        IDC_CERT_PATH,28,62,320,16,ES_AUTOHSCROLL | ES_READONLY

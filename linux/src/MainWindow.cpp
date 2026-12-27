@@ -77,8 +77,10 @@ MainWindow::MainWindow(QWidget* parent)
     if (!restoreGeometry(s.value("geometria").toByteArray())) { resize(1280, 780); setWindowState(Qt::WindowMaximized); }
     m_splitter->restoreState(s.value("divisore").toByteArray());
 
-    QFile f(":/resources/welcome.html");
-    if (f.open(QIODevice::ReadOnly)) m_vista->setHtml(QString::fromUtf8(f.readAll()));
+    applicaTema();
+    // Il segnale esiste da Qt 6.5: collegato per nome, così si compila anche con versioni precedenti
+    if (QGuiApplication::styleHints()->metaObject()->indexOfSignal("colorSchemeChanged(Qt::ColorScheme)") >= 0)
+        connect(QGuiApplication::styleHints(), SIGNAL(colorSchemeChanged(Qt::ColorScheme)), this, SLOT(applicaTema()));
     impostaZoom(m_zoom);
     aggiornaStato();
 }
@@ -88,6 +90,76 @@ MainWindow::~MainWindow()
     // Le pagine web devono sparire prima del loro profilo
     delete m_vista;
     delete m_vistaStampa;
+}
+
+// ---------------------------------------------------------------------------
+// Tema chiaro e scuro. La fattura resta sempre su foglio bianco, come in stampa.
+// ---------------------------------------------------------------------------
+static bool temaScuro()
+{
+    const QString scelta = QSettings().value("tema", "sistema").toString();
+    if (scelta != "sistema") return scelta == "scuro";
+    // Qt::ColorScheme: 0 sconosciuto, 1 chiaro, 2 scuro
+    return QGuiApplication::styleHints()->property("colorScheme").toInt() == 2;
+}
+
+void MainWindow::impostaColori()
+{
+    const bool scuro = temaScuro();
+    QPalette p;
+    auto c = [&](QPalette::ColorRole r, const char* chiaro, const char* perScuro, const char* spento = nullptr) {
+        p.setColor(r, QColor(scuro ? perScuro : chiaro));
+        if (spento) p.setColor(QPalette::Disabled, r, QColor(spento));
+    };
+    const char* spento = scuro ? "#64748b" : "#94a3b8";
+    c(QPalette::Window,          "#f1f5f9", "#0f172a");
+    c(QPalette::WindowText,      "#1e293b", "#e2e8f0", spento);
+    c(QPalette::Base,            "#ffffff", "#1e293b");
+    c(QPalette::AlternateBase,   "#f8fafc", "#273449");
+    c(QPalette::Text,            "#1e293b", "#e2e8f0", spento);
+    c(QPalette::PlaceholderText, "#64748b", "#94a3b8");
+    c(QPalette::Button,          "#e8edf3", "#334155");
+    c(QPalette::ButtonText,      "#1e293b", "#e2e8f0", spento);
+    c(QPalette::ToolTipBase,     "#ffffff", "#334155");
+    c(QPalette::ToolTipText,     "#1e293b", "#e2e8f0");
+    c(QPalette::BrightText,      "#ffffff", "#ffffff");
+    c(QPalette::Highlight,       "#4f46e5", "#4f46e5");
+    c(QPalette::HighlightedText, "#ffffff", "#ffffff");
+    c(QPalette::Link,            "#4f46e5", "#a5b4fc");
+    c(QPalette::LinkVisited,     "#7c3aed", "#c4b5fd");
+    c(QPalette::Light,           "#ffffff", "#475569");
+    c(QPalette::Midlight,        "#f1f5f9", "#3b4a5f");
+    c(QPalette::Mid,             "#cbd5e1", "#1e293b");
+    c(QPalette::Dark,            "#94a3b8", "#0b1220");
+    c(QPalette::Shadow,          "#64748b", "#020617");
+    QApplication::setPalette(p);
+}
+
+void MainWindow::applicaTema()
+{
+    impostaColori();
+    // Fusion ricava il bordo delle caselle di spunta dal colore della finestra: sullo scuro non si vedrebbe
+    QPalette pe;
+    if (temaScuro()) pe.setColor(QPalette::Window, QColor("#94a3b8"));
+    m_elenco->setPalette(pe);
+    // I collegamenti nel testo prendono il colore solo quando il testo viene impostato
+    for (auto* l : findChildren<QLabel*>("autore"))
+    {
+        const QString t = l->text();
+        l->clear();
+        l->setText(t);
+    }
+    if (indiceCorrente() < 0) mostraBenvenuto();
+}
+
+void MainWindow::mostraBenvenuto()
+{
+    QFile f(":/resources/welcome.html");
+    if (!f.open(QIODevice::ReadOnly)) return;
+    QString html = QString::fromUtf8(f.readAll());
+    if (temaScuro())
+        html.replace("</style>", "body{background:linear-gradient(135deg,#1e293b,#0f172a)}.c{background:#1e293b}.s,.st span.txt{color:#cbd5e1}.st{background:#273449;border-color:#475569}.st:hover{border-color:#60a5fa}.st b{color:#f1f5f9}h1,.st a{color:#a5b4fc}</style>");
+    m_vista->setHtml(html);
 }
 
 void MainWindow::closeEvent(QCloseEvent* e)
@@ -168,6 +240,20 @@ void MainWindow::creaAzioni()
     aPiu->setShortcuts({QKeySequence("Ctrl++"), QKeySequence("Ctrl+=")});
     m->addActions({aPiu, az("", "&Rimpicciolisci", [this] { impostaZoom(m_zoom - 10); }, QKeySequence("Ctrl+-")),
                    az("", "Dimensione &normale", [this] { impostaZoom(100); }, QKeySequence("Ctrl+0"))});
+
+    m->addSeparator();
+    QMenu* mt = m->addMenu("&Tema");
+    auto* gruppo = new QActionGroup(this);
+    const QString scelta = QSettings().value("tema", "sistema").toString();
+    const QList<QPair<QString, QString>> temi{{"Come il &sistema", "sistema"}, {"&Chiaro", "chiaro"}, {"Sc&uro", "scuro"}};
+    for (const auto& t : temi)
+    {
+        auto* a = az("", t.first, [this, chiave = t.second] { QSettings().setValue("tema", chiave); applicaTema(); });
+        a->setCheckable(true);
+        a->setChecked(scelta == t.second);
+        gruppo->addAction(a);
+        mt->addAction(a);
+    }
 
     m = menuBar()->addMenu("&?");
     m->addAction(az("", "&Controlla aggiornamenti...", [this] { controllaAggiornamenti(false); }));
@@ -298,6 +384,7 @@ void MainWindow::creaBarraStato()
 {
     auto* l = new QLabel(QString("Autore: Roberto Ferri  ·  Versione %1  ·  <a href=\"%2\">www.fatturaview.it</a>")
                              .arg(QApplication::applicationVersion(), URL_SITO));
+    l->setObjectName("autore");
     l->setOpenExternalLinks(true);
     statusBar()->addPermanentWidget(l);
     statusBar()->showMessage("Pronto");

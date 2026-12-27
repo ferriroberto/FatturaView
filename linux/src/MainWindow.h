@@ -38,6 +38,14 @@ protected:
     void dropEvent(QDropEvent* e) override;
 
 private:
+public:
+    static void impostaColori();     // da chiamare anche prima di creare la finestra
+
+private Q_SLOTS:
+    void applicaTema();              // anche quando cambia il tema del sistema
+
+private:
+    void mostraBenvenuto();
     void creaAzioni();
     void creaCentro();
     void creaBarraStato();

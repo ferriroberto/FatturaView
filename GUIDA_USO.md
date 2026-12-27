@@ -30,4 +30,4 @@ Per firmare i PDF: **Strumenti > Configurazione firma PDF** (vedi GUIDA_FIRMA_DI
 
 ## Aspetto
 
-Ministero (Ctrl+1), Assosoftware (Ctrl+2) o un foglio proprio con il pulsante **Foglio**. Zoom con Ctrl+Più, Ctrl+Meno e Ctrl+0.
+Ministero (Ctrl+1), Assosoftware (Ctrl+2) o un foglio proprio con il pulsante **Foglio**. **Visualizza > Tema** sceglie tra chiaro, scuro e quello del sistema; la fattura resta sempre su foglio bianco. Zoom con Ctrl+Più, Ctrl+Meno e Ctrl+0.

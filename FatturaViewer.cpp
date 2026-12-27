@@ -1,4 +1,5 @@
 #include "FatturaViewer.h"
+#include "Tema.h"
 #include "Resource.h"
 #include <fstream>
 #include <shlwapi.h>
@@ -594,6 +595,8 @@ std::wstring FatturaViewer::GetWelcomePageHTML()
     html += L".ft{margin-top:14px;font-size:0.82em;color:#94a3b8}";
     html += L".ft a{color:#3b82f6;text-decoration:none;font-weight:500}";
     html += L".ft a:hover{text-decoration:underline}";
+    if (Tema::Scuro())
+        html += L".c{background:#1e293b}.s,.st span.txt{color:#cbd5e1}.st{background:#273449;border-color:#475569}.st:hover{border-color:#60a5fa}.st b{color:#f1f5f9}.logo{background:#ffffff;border-radius:16px;padding:8px}.ft a{color:#93c5fd}";
     html += L"</style></head><body>";
     html += L"<table class=\"wrp\"><tr><td align=\"center\" valign=\"middle\">";
     html += L"<div class=\"c\">";
