@@ -8,6 +8,7 @@
 #include "PdfSigner.h"
 #include "AutoUpdater.h"
 #include "Esportazione.h"
+#include "Tema.h"
 #include <commdlg.h>
 #include <shellapi.h>
 #include <vector>
@@ -88,15 +89,13 @@ HWND g_hRiepilogo = NULL;                       // Conteggi sotto l'elenco
 HFONT g_hFontEmoji = NULL;                      // Font per la graffetta degli allegati
 HWND g_hSearchEdit = NULL;                      // Casella di ricerca per filtrare le fatture
 std::wstring g_searchFilter;                    // Testo del filtro di ricerca corrente
-HBRUSH g_hBrushDialogBg = NULL;                 // Brush sfondo dialog personalizzato
-HBRUSH g_hBrushEditBg = NULL;                   // Brush sfondo edit/search personalizzato
 HFONT g_hFontSearch = NULL;                     // Font più grande per la barra di ricerca
 
 #define LARGHEZZA_SPUNTA 40                     // Zona sensibile della casella di spunta
 #define LARGHEZZA_ORDINA 150
 #define ALTEZZA_RIEPILOGO 24
 
-#define APP_VERSION L"1.4.4"
+#define APP_VERSION L"1.5.0"
 #define APP_AUTHOR L"Roberto Ferri"
 
 // Costanti per temi Windows 11 (alcune potrebbero non essere definite in vecchie versioni SDK)
@@ -168,6 +167,7 @@ void                SaveStylesheetPreference(const std::wstring& path);
 std::vector<std::wstring> GetStylesheetsFromResources();
 std::wstring        GetResourcesPath();
 void                ApplyModernWindowTheme(HWND hWnd);
+void                ApplicaTema(HWND hWnd);
 void                ClearFolderContents(const std::wstring& folderPath);
 HICON               CreateIconWithTransparentBackground(HINSTANCE hInst, int resId, COLORREF bgColor);
 
@@ -199,6 +199,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 
     // Carica la preferenza del foglio di stile
     LoadStylesheetPreference();
+    Tema::Inizializza();
 
     // Inizializza Common Controls per la toolbar
     INITCOMMONCONTROLSEX icex;
@@ -288,7 +289,7 @@ ATOM MyRegisterClass(HINSTANCE hInstance)
     wcex.hInstance      = hInstance;
     wcex.hIcon          = LoadIcon(hInstance, MAKEINTRESOURCE(IDI_XMLREAD));
     wcex.hCursor        = LoadCursor(nullptr, IDC_ARROW);
-    wcex.hbrBackground  = CreateSolidBrush(RGB(248, 250, 252)); // Sfondo Slate 50
+    wcex.hbrBackground  = Tema::Sfondo(); // Sfondo Slate 50
     wcex.lpszMenuName   = MAKEINTRESOURCEW(IDC_XMLREAD);
     wcex.lpszClassName  = szWindowClass;
     wcex.hIconSm        = LoadIcon(wcex.hInstance, MAKEINTRESOURCE(IDI_SMALL));
@@ -346,9 +347,6 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
       CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
       L"Segoe UI Emoji");
 
-   // Brush personalizzati per i controlli
-   g_hBrushDialogBg = CreateSolidBrush(RGB(248, 250, 252));  // Slate 50
-   g_hBrushEditBg = CreateSolidBrush(RGB(255, 255, 255));    // Bianco
 
    // Crea la toolbar
    g_hToolbar = CreateToolbar(hWnd, hInstance);
@@ -496,6 +494,8 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
    DragAcceptFiles(hWnd, TRUE);
 
    // Applica tema moderno Windows 11
+   Tema::ApplicaBarraDiStato(g_hStatusBar);
+   Tema::ApplicaA(hWnd);
    ApplyModernWindowTheme(hWnd);
    AggiornaRiepilogo();
 
@@ -520,6 +520,9 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
 //
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (LRESULT esito = 0; Tema::BarraMenu(hWnd, message, wParam, lParam, esito))
+        return esito;
+
     switch (message)
     {
     case WM_DRAWITEM:
@@ -575,9 +578,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                     // Pulsanti navigazione: pillola blue
                     if (isDisabled)
                     {
-                        bgColor = RGB(226, 232, 240);    // Slate 200
-                        textColor = RGB(148, 163, 184);  // Slate 400
-                        borderColor = RGB(203, 213, 225);
+                        bgColor = Tema::C(RGB(226, 232, 240));    // Slate 200
+                        textColor = Tema::C(RGB(148, 163, 184));  // Slate 400
+                        borderColor = Tema::C(RGB(203, 213, 225));
                     }
                     else if (isPressed)
                     {
@@ -597,21 +600,21 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                     // Pulsanti zoom: pillola grigia
                     if (isDisabled)
                     {
-                        bgColor = RGB(241, 245, 249);
-                        textColor = RGB(148, 163, 184);
-                        borderColor = RGB(226, 232, 240);
+                        bgColor = Tema::C(RGB(241, 245, 249));
+                        textColor = Tema::C(RGB(148, 163, 184));
+                        borderColor = Tema::C(RGB(226, 232, 240));
                     }
                     else if (isPressed)
                     {
-                        bgColor = RGB(203, 213, 225);
-                        textColor = RGB(30, 41, 59);
-                        borderColor = RGB(148, 163, 184);
+                        bgColor = Tema::C(RGB(203, 213, 225));
+                        textColor = Tema::C(RGB(30, 41, 59));
+                        borderColor = Tema::C(RGB(148, 163, 184));
                     }
                     else
                     {
-                        bgColor = RGB(241, 245, 249);    // Slate 100
-                        textColor = RGB(30, 41, 59);
-                        borderColor = RGB(203, 213, 225); // Slate 300
+                        bgColor = Tema::C(RGB(241, 245, 249));    // Slate 100
+                        textColor = Tema::C(RGB(30, 41, 59));
+                        borderColor = Tema::C(RGB(203, 213, 225)); // Slate 300
                     }
                 }
 
@@ -651,6 +654,18 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             }
         }
         break;
+    case WM_SETTINGCHANGE:
+        // Windows ha cambiato tema (o contrasto): vale subito, senza riavviare
+        if (Tema::Aggiorna())
+            ApplicaTema(hWnd);
+        break;
+    case WM_CTLCOLORLISTBOX:
+        if (Tema::Scuro())
+            return (LRESULT)Tema::Dialogo(hWnd, message, wParam, lParam);
+        break;
+    case WM_INITMENUPOPUP:
+        CheckMenuRadioItem(GetMenu(hWnd), IDM_TEMA_SISTEMA, IDM_TEMA_SCURO, IDM_TEMA_SISTEMA + Tema::Scelto(), MF_BYCOMMAND);
+        break;
     case WM_DROPFILES:
         OnDropFiles(hWnd, (HDROP)wParam);
         break;
@@ -679,11 +694,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                         // Disegna sfondo toolbar personalizzato
                         RECT rc;
                         GetClientRect(g_hToolbar, &rc);
-                        HBRUSH hBr = CreateSolidBrush(RGB(248, 250, 252));
+                        HBRUSH hBr = CreateSolidBrush(Tema::C(RGB(248, 250, 252)));
                         FillRect(pcd->nmcd.hdc, &rc, hBr);
                         DeleteObject(hBr);
                         // Linea sottile di separazione inferiore
-                        HPEN hPen = CreatePen(PS_SOLID, 1, RGB(226, 232, 240));
+                        HPEN hPen = CreatePen(PS_SOLID, 1, Tema::C(RGB(226, 232, 240)));
                         HPEN hOld = (HPEN)SelectObject(pcd->nmcd.hdc, hPen);
                         MoveToEx(pcd->nmcd.hdc, rc.left, rc.bottom - 1, NULL);
                         LineTo(pcd->nmcd.hdc, rc.right, rc.bottom - 1);
@@ -694,8 +709,19 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 case CDDS_ITEMPREPAINT:
                     {
                         // Sfondo trasparente per i singoli bottoni
-                        pcd->clrBtnFace = RGB(248, 250, 252);
-                        pcd->clrText = RGB(30, 41, 59);
+                        pcd->clrBtnFace = Tema::C(RGB(248, 250, 252));
+                        pcd->clrText = (pcd->nmcd.uItemState & CDIS_DISABLED) ? RGB(148, 163, 184) : Tema::C(RGB(30, 41, 59));
+                        if (Tema::Scuro())
+                        {
+                            // L'evidenziazione standard e' chiara: la si sostituisce
+                            if (pcd->nmcd.uItemState & (CDIS_HOT | CDIS_SELECTED))
+                            {
+                                HBRUSH b = CreateSolidBrush(RGB(51, 65, 85));
+                                FillRect(pcd->nmcd.hdc, &pcd->nmcd.rc, b);
+                                DeleteObject(b);
+                            }
+                            return TBCDRF_USECDCOLORS | TBCDRF_NOBACKGROUND | TBCDRF_NOEDGES | TBCDRF_NOOFFSET;
+                        }
                         return TBCDRF_USECDCOLORS;
                     }
                 }
@@ -820,6 +846,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 break;
             case IDM_PDF_SIGN_CONFIG:
                 DialogBox(hInst, MAKEINTRESOURCE(IDD_PDF_SIGN_CONFIG), hWnd, PdfSignConfigDialog);
+                break;
+            case IDM_TEMA_SISTEMA:
+            case IDM_TEMA_CHIARO:
+            case IDM_TEMA_SCURO:
+                Tema::Imposta((Tema::Scelta)(LOWORD(wParam) - IDM_TEMA_SISTEMA));
+                if (Tema::Aggiorna())
+                    ApplicaTema(hWnd);
                 break;
             case IDM_CERCA:
                 SetFocus(g_hSearchEdit);
@@ -1008,9 +1041,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             HWND hCtl = (HWND)lParam;
             if (hCtl == g_hSearchEdit)
             {
-                SetTextColor(hdcEdit, RGB(30, 41, 59));      // Slate 800
-                SetBkColor(hdcEdit, RGB(255, 255, 255));
-                return (LRESULT)g_hBrushEditBg;
+                SetTextColor(hdcEdit, Tema::C(RGB(30, 41, 59)));      // Slate 800
+                SetBkColor(hdcEdit, Tema::C(RGB(255, 255, 255)));
+                return (LRESULT)Tema::Campo();
             }
         }
         break;
@@ -1018,9 +1051,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         {
             // Personalizza label e zoom con sfondo della finestra
             HDC hdcStatic = (HDC)wParam;
-            SetTextColor(hdcStatic, RGB(30, 41, 59));
-            SetBkColor(hdcStatic, RGB(248, 250, 252));
-            return (LRESULT)g_hBrushDialogBg;
+            SetTextColor(hdcStatic, Tema::C(RGB(30, 41, 59)));
+            SetBkColor(hdcStatic, Tema::C(RGB(248, 250, 252)));
+            return (LRESULT)Tema::Sfondo();
         }
         break;
     case WM_PAINT:
@@ -1029,7 +1062,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             HDC hdc = BeginPaint(hWnd, &ps);
 
             // Disegna bordi piatti arrotondati attorno ai controlli (stile web)
-            HPEN hBorderPen = CreatePen(PS_SOLID, 1, RGB(191, 219, 254));  // Blue 200
+            HPEN hBorderPen = CreatePen(PS_SOLID, 1, Tema::C(RGB(191, 219, 254)));  // Blue 200
             HPEN hOldPen = (HPEN)SelectObject(hdc, hBorderPen);
             HBRUSH hOldBrush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
 
@@ -1070,10 +1103,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             DeleteObject(g_hFontSearch);
         if (g_hFontEmoji)
             DeleteObject(g_hFontEmoji);
-        if (g_hBrushDialogBg)
-            DeleteObject(g_hBrushDialogBg);
-        if (g_hBrushEditBg)
-            DeleteObject(g_hBrushEditBg);
         PostQuitMessage(0);
         break;
     default:
@@ -1096,6 +1125,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 INT_PTR CALLBACK About(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 {
     UNREFERENCED_PARAMETER(lParam);
+    if (const INT_PTR t = Tema::Dialogo(hDlg, message, wParam, lParam)) return t;
     switch (message)
     {
     case WM_INITDIALOG:
@@ -1104,17 +1134,6 @@ INT_PTR CALLBACK About(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
             SetDlgItemTextW(hDlg, IDC_ABOUT_VERSION, ver.c_str());
         }
         return (INT_PTR)TRUE;
-
-    case WM_CTLCOLORDLG:
-    case WM_CTLCOLORSTATIC:
-        {
-            HDC hdcCtl = (HDC)wParam;
-            SetTextColor(hdcCtl, RGB(30, 41, 59));
-            SetBkColor(hdcCtl, RGB(248, 250, 252));
-            if (!g_hBrushDialogBg)
-                g_hBrushDialogBg = CreateSolidBrush(RGB(248, 250, 252));
-            return (INT_PTR)g_hBrushDialogBg;
-        }
 
     case WM_NOTIFY:
     {
@@ -1147,6 +1166,7 @@ INT_PTR CALLBACK StylesheetSelector(HWND hDlg, UINT message, WPARAM wParam, LPAR
     static std::vector<std::wstring> stylesheets;
     static std::wstring resourcesPath;
 
+    if (const INT_PTR t = Tema::Dialogo(hDlg, message, wParam, lParam)) return t;
     switch (message)
     {
     case WM_INITDIALOG:
@@ -1201,17 +1221,6 @@ INT_PTR CALLBACK StylesheetSelector(HWND hDlg, UINT message, WPARAM wParam, LPAR
             return (INT_PTR)TRUE;
         }
 
-    case WM_CTLCOLORDLG:
-    case WM_CTLCOLORSTATIC:
-        {
-            HDC hdcCtl = (HDC)wParam;
-            SetTextColor(hdcCtl, RGB(30, 41, 59));
-            SetBkColor(hdcCtl, RGB(248, 250, 252));
-            if (!g_hBrushDialogBg)
-                g_hBrushDialogBg = CreateSolidBrush(RGB(248, 250, 252));
-            return (INT_PTR)g_hBrushDialogBg;
-        }
-
     case WM_COMMAND:
         if (LOWORD(wParam) == IDC_STYLESHEET_LIST && HIWORD(wParam) == LBN_SELCHANGE)
         {
@@ -1263,6 +1272,7 @@ INT_PTR CALLBACK PdfSignConfigDialog(HWND hDlg, UINT message, WPARAM wParam, LPA
 {
     static PdfSignConfig config;
 
+    if (const INT_PTR t = Tema::Dialogo(hDlg, message, wParam, lParam)) return t;
     switch (message)
     {
     case WM_INITDIALOG:
@@ -1279,17 +1289,6 @@ INT_PTR CALLBACK PdfSignConfigDialog(HWND hDlg, UINT message, WPARAM wParam, LPA
             SetDlgItemTextW(hDlg, IDC_SIGN_CONTACT, config.signContact.c_str());
 
             return (INT_PTR)TRUE;
-        }
-
-    case WM_CTLCOLORDLG:
-    case WM_CTLCOLORSTATIC:
-        {
-            HDC hdcCtl = (HDC)wParam;
-            SetTextColor(hdcCtl, RGB(30, 41, 59));
-            SetBkColor(hdcCtl, RGB(248, 250, 252));
-            if (!g_hBrushDialogBg)
-                g_hBrushDialogBg = CreateSolidBrush(RGB(248, 250, 252));
-            return (INT_PTR)g_hBrushDialogBg;
         }
 
     case WM_COMMAND:
@@ -1560,7 +1559,7 @@ public:
             wc.lpfnWndProc = Proc;
             wc.hInstance = hInst;
             wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-            wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+            wc.hbrBackground = NULL; // lo disegna WM_ERASEBKGND secondo il tema
             wc.lpszClassName = L"FatturaViewAvanzamento";
             registrata = RegisterClassExW(&wc) != 0;
         }
@@ -1573,6 +1572,7 @@ public:
         m_barra = CreateWindowExW(0, PROGRESS_CLASSW, L"", WS_CHILD | WS_VISIBLE, 20, 44, 370, 18, m_hwnd, NULL, hInst, NULL);
         HWND b = CreateWindowExW(0, L"BUTTON", L"Annulla", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 290, 80, 100, 30, m_hwnd, (HMENU)IDCANCEL, hInst, NULL);
         for (HWND h : { m_testo, b }) SendMessage(h, WM_SETFONT, (WPARAM)g_hFontNormal, TRUE);
+        Tema::ApplicaA(m_hwnd);
         if (padre) EnableWindow(padre, FALSE);
         m_inizio = GetTickCount64();
     }
@@ -1609,6 +1609,14 @@ private:
     {
         if (m == WM_NCCREATE) SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW*)l)->lpCreateParams);
         Avanzamento* a = (Avanzamento*)GetWindowLongPtrW(h, GWLP_USERDATA);
+        if (m == WM_ERASEBKGND)
+        {
+            RECT r;
+            GetClientRect(h, &r);
+            FillRect((HDC)w, &r, Tema::Sfondo());
+            return 1;
+        }
+        if (const INT_PTR t = Tema::Dialogo(h, m, w, l)) return t;
         if (a && ((m == WM_COMMAND && LOWORD(w) == IDCANCEL) || m == WM_CLOSE)) { a->m_annullato = true; return 0; }
         return DefWindowProcW(h, m, w, l);
     }
@@ -1910,11 +1918,11 @@ static void DisegnaRigaFattura(const DRAWITEMSTRUCT* d, const FatturaInfo& f)
     const bool sel = (d->itemState & ODS_SELECTED) != 0;
     const RECT& rc = d->rcItem;
     HDC dc = d->hDC;
-    HBRUSH sfondo = CreateSolidBrush(sel ? RGB(219, 234, 254) : RGB(255, 255, 255));
+    HBRUSH sfondo = CreateSolidBrush(sel ? Tema::C(RGB(219, 234, 254)) : Tema::C(RGB(255, 255, 255)));
     FillRect(dc, &rc, sfondo);
     DeleteObject(sfondo);
 
-    HPEN linea = CreatePen(PS_SOLID, 1, RGB(226, 232, 240));
+    HPEN linea = CreatePen(PS_SOLID, 1, Tema::C(RGB(226, 232, 240)));
     HPEN pOld = (HPEN)SelectObject(dc, linea);
     MoveToEx(dc, rc.left + 8, rc.bottom - 1, NULL);
     LineTo(dc, rc.right - 8, rc.bottom - 1);
@@ -1923,8 +1931,8 @@ static void DisegnaRigaFattura(const DRAWITEMSTRUCT* d, const FatturaInfo& f)
 
     // Casella di spunta
     const int lato = 18, cx = rc.left + 11, cy = (rc.top + rc.bottom - lato) / 2;
-    HPEN bordo = CreatePen(PS_SOLID, 1, f.spuntata ? RGB(37, 99, 235) : RGB(148, 163, 184));
-    HBRUSH pieno = CreateSolidBrush(f.spuntata ? RGB(59, 130, 246) : RGB(255, 255, 255));
+    HPEN bordo = CreatePen(PS_SOLID, 1, f.spuntata ? RGB(37, 99, 235) : Tema::C(RGB(148, 163, 184)));
+    HBRUSH pieno = CreateSolidBrush(f.spuntata ? RGB(59, 130, 246) : Tema::C(RGB(255, 255, 255)));
     pOld = (HPEN)SelectObject(dc, bordo);
     HBRUSH bOld = (HBRUSH)SelectObject(dc, pieno);
     RoundRect(dc, cx, cy, cx + lato, cy + lato, 5, 5);
@@ -1952,7 +1960,7 @@ static void DisegnaRigaFattura(const DRAWITEMSTRUCT* d, const FatturaInfo& f)
     const std::wstring importo = f.ImportoItaliano();
 
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(30, 41, 59));
+    SetTextColor(dc, Tema::C(RGB(30, 41, 59)));
     const int meta = (rc.top + rc.bottom) / 2;
     const UINT stile = DT_SINGLELINE | DT_NOPREFIX;
     HFONT fOld = (HFONT)SelectObject(dc, g_hFontBold);
@@ -1971,7 +1979,7 @@ static void DisegnaRigaFattura(const DRAWITEMSTRUCT* d, const FatturaInfo& f)
         r2.right -= 28;
     }
     SelectObject(dc, g_hFontNormal);
-    SetTextColor(dc, RGB(71, 85, 105));
+    SetTextColor(dc, Tema::C(RGB(71, 85, 105)));
     DrawTextW(dc, nomi.c_str(), -1, &r2, stile | DT_VCENTER | DT_END_ELLIPSIS);
     SelectObject(dc, fOld);
 
@@ -2874,6 +2882,17 @@ std::wstring GetResourcesPath()
 }
 
 // Applica tema moderno con palette Blue brand alla finestra
+// Porta il tema in uso su finestra, controlli e pagina iniziale
+void ApplicaTema(HWND hWnd)
+{
+    SetClassLongPtrW(hWnd, GCLP_HBRBACKGROUND, (LONG_PTR)Tema::Sfondo());
+    Tema::ApplicaA(hWnd);
+    ApplyModernWindowTheme(hWnd);
+    DrawMenuBar(hWnd);
+    if (g_corrente < 0 && g_hBrowserWnd)
+        FatturaViewer::ShowWelcomePage(g_hBrowserWnd);
+}
+
 void ApplyModernWindowTheme(HWND hWnd)
 {
     // 1. BORDI ARROTONDATI (Windows 11)
@@ -2881,7 +2900,7 @@ void ApplyModernWindowTheme(HWND hWnd)
     DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref, sizeof(cornerPref));
 
     // 2. TITLE BAR - Blue brand
-    COLORREF captionColor = RGB(59, 130, 246);  // Blue 500
+    COLORREF captionColor = Tema::Scuro() ? RGB(30, 41, 59) : RGB(59, 130, 246);
     DwmSetWindowAttribute(hWnd, DWMWA_CAPTION_COLOR, &captionColor, sizeof(captionColor));
 
     // 3. TESTO TITLE BAR BIANCO
@@ -2889,14 +2908,10 @@ void ApplyModernWindowTheme(HWND hWnd)
     DwmSetWindowAttribute(hWnd, DWMWA_TEXT_COLOR, &textColor, sizeof(textColor));
 
     // 4. BORDO - Blue scuro
-    COLORREF borderColor = RGB(37, 99, 235);
+    COLORREF borderColor = Tema::Scuro() ? RGB(51, 65, 85) : RGB(37, 99, 235);
     DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor));
 
-    // 5. LIGHT MODE ATTIVO
-    BOOL useDarkMode = FALSE;
-    DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDarkMode, sizeof(useDarkMode));
-
-    // 6. Bordi arrotondati moderni
+    // 5. Bordi arrotondati moderni
     MARGINS margins = { 0, 0, 0, 0 };
     DwmExtendFrameIntoClientArea(hWnd, &margins);
 }
@@ -2989,6 +3004,7 @@ HICON CreateIconWithTransparentBackground(HINSTANCE hInst, int resId, COLORREF b
 INT_PTR CALLBACK LicenseDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 {
     static HFONT hLicenseFont = NULL;
+    if (const INT_PTR t = Tema::Dialogo(hDlg, message, wParam, lParam)) return t;
     switch (message)
     {
     case WM_INITDIALOG:
@@ -3108,16 +3124,6 @@ INT_PTR CALLBACK LicenseDialogProc(HWND hDlg, UINT message, WPARAM wParam, LPARA
 
         return (INT_PTR)TRUE;
     }
-    case WM_CTLCOLORDLG:
-    case WM_CTLCOLORSTATIC:
-        {
-            HDC hdcCtl = (HDC)wParam;
-            SetTextColor(hdcCtl, RGB(30, 41, 59));
-            SetBkColor(hdcCtl, RGB(248, 250, 252));
-            if (!g_hBrushDialogBg)
-                g_hBrushDialogBg = CreateSolidBrush(RGB(248, 250, 252));
-            return (INT_PTR)g_hBrushDialogBg;
-        }
     case WM_COMMAND:
         if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL)
         {

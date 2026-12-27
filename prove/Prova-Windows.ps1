@@ -55,7 +55,7 @@ Verifica "nessun residuo in Temp"  (-not (Get-ChildItem $env:TEMP -Directory -Fi
 
 if ($Finestra) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);}'
+    Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);[DllImport("user32.dll")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,string l,uint f,uint t,out IntPtr r);[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,int[] r);}'
     function Foto([string]$n) {
         $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
         $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
@@ -110,6 +110,48 @@ if ($Finestra) {
     Verifica "chiusura regolare senza browser" ($p.WaitForExit(10000) -and $p.ExitCode -eq 0)
     if (-not $p.HasExited) { $p.Kill() }
     $env:FATTURAVIEW_BROWSER = $null
+
+    # Tema: segue quello di Windows, anche mentre il programma è aperto, oppure la scelta dal menu
+    $sistema = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"; $pref = "HKCU:\Software\FatturaElettronicaViewer"
+    if (-not (Test-Path $sistema)) { New-Item $sistema -Force | Out-Null }
+    $prima = (Get-ItemProperty $sistema).AppsUseLightTheme
+    function TemaDiWindows([int]$chiaro) {
+        Set-ItemProperty $sistema AppsUseLightTheme $chiaro -Type DWord
+        $r = [IntPtr]::Zero
+        [W]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [IntPtr]::Zero, "ImmersiveColorSet", 2, 3000, [ref]$r) | Out-Null
+        Start-Sleep 2
+    }
+    function Comando([int]$id, [int]$ms = 1500) { [W]::PostMessage($p.MainWindowHandle, 0x111, [IntPtr]$id, [IntPtr]::Zero) | Out-Null; Start-Sleep -Milliseconds $ms }
+    # Luminosità media dell'elenco vuoto e della barra di stato
+    function Scuro {
+        $r = New-Object int[] 4; [W]::GetWindowRect($p.MainWindowHandle, $r) | Out-Null
+        $b = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($b)
+        $l = foreach ($q in @(@(60, [int](($r[3] - $r[1]) * 0.6)), @(300, ($r[3] - $r[1] - 14)))) {
+            $g.CopyFromScreen($r[0] + $q[0], $r[1] + $q[1], 0, 0, $b.Size); $b.GetPixel(0, 0).GetBrightness()
+        }
+        $g.Dispose(); $b.Dispose()
+        Write-Host "        luminosita: $($l -join ' / ')"
+        if (($l | Measure-Object -Maximum).Maximum -lt 0.4) { "si" } elseif (($l | Measure-Object -Minimum).Minimum -gt 0.6) { "no" } else { "misto" }
+    }
+    Remove-ItemProperty $pref Tema -ErrorAction SilentlyContinue
+    TemaDiWindows 0
+    $p = Start-Process $Exe -PassThru; Start-Sleep 5; $p.Refresh(); [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 1
+    Foto "11-scuro"; Verifica "tema scuro da Windows" ((Scuro) -eq "si")
+    Tasti "%v" 700; Tasti "t" 700; Foto "12-scuro-menu"; Tasti "{ESC}{ESC}{ESC}" 500
+    Comando 104; Foto "13-scuro-informazioni"; Tasti "{ESC}" 500
+    Comando 124; Foto "14-scuro-firma"; Tasti "{ESC}" 500
+    Comando 130; Foto "15-scuro-licenza"; Tasti "{ESC}" 500
+    TemaDiWindows 1; Foto "16-chiaro"; Verifica "passaggio al chiaro a programma aperto" ((Scuro) -eq "no")
+    Comando 160; Verifica "scelta scuro dal menu" (((Scuro) -eq "si") -and (Get-ItemProperty $pref).Tema -eq 2)
+    TemaDiWindows 0; Comando 159; Verifica "scelta chiaro con Windows scuro" ((Scuro) -eq "no")
+    Comando 158; Verifica "ritorno al tema di sistema" ((Scuro) -eq "si")
+    $p.CloseMainWindow() | Out-Null
+    Verifica "chiusura regolare con tema scuro" ($p.WaitForExit(10000) -and $p.ExitCode -eq 0)
+    $p = Start-Process $Exe -ArgumentList "`"$fatture\IT01_a.xml`" `"$fatture\arch.zip`"" -PassThru; Start-Sleep 6
+    Tasti "{ENTER}" 1500; $p.Refresh(); [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Tasti "^+a" 1500; Foto "17-scuro-fatture"
+    $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(8000)) { $p.Kill() }
+    Remove-ItemProperty $pref Tema -ErrorAction SilentlyContinue
+    if ($null -eq $prima) { Remove-ItemProperty $sistema AppsUseLightTheme } else { TemaDiWindows $prima }
 }
 if ($script:errori) { Write-Host "$($script:errori) prove non riuscite" -ForegroundColor Red; exit 1 }
 Write-Host "Tutte le prove riuscite" -ForegroundColor Green

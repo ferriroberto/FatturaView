@@ -76,6 +76,10 @@
 #define IDM_SPUNTA_NESSUNA		155
 #define IDM_CERCA				156
 #define IDM_ZOOM_NORMALE		157
+// I tre temi devono restare consecutivi, nell'ordine di Tema::Scelta
+#define IDM_TEMA_SISTEMA		158
+#define IDM_TEMA_CHIARO			159
+#define IDM_TEMA_SCURO			160
 // Messaggi interni della finestra principale
 #define WM_APP_APRI				(WM_APP + 50)
 #define WM_APP_ALLEGATO			(WM_APP + 51)

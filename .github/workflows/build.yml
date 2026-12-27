@@ -101,6 +101,20 @@ jobs:
           path: esito-prove/
           retention-days: 14
 
+      - name: TEMPORANEO foto nel log
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem esito-prove/1*.png | ForEach-Object {
+            $i = [Drawing.Image]::FromFile($_.FullName); $m = New-Object IO.MemoryStream
+            $c = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+            $e = New-Object Drawing.Imaging.EncoderParameters 1; $e.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), 70L
+            $i.Save($m, $c, $e); $s = [Convert]::ToBase64String($m.ToArray())
+            Write-Host "FOTO $($_.BaseName)"
+            for ($k = 0; $k -lt $s.Length; $k += 4000) { Write-Host "DATI $($s.Substring($k, [Math]::Min(4000, $s.Length - $k)))" }
+          }
+
       - name: Crea l'installer
         shell: pwsh
         run: |

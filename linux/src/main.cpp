@@ -36,6 +36,7 @@ int main(int argc, char* argv[])
         qputenv("QTWEBENGINE_DISABLE_SANDBOX", "1");
 
     QApplication app(argc, argv);
+    app.setStyle("Fusion"); // l'unico stile sempre presente e che rispetta del tutto i colori del tema
     app.setApplicationName("FatturaView");
     app.setApplicationVersion(FATTURAVIEW_VERSION);
     app.setOrganizationName("FatturaView");
@@ -61,6 +62,7 @@ int main(int argc, char* argv[])
     for (const QString& a : p.positionalArguments())
         percorsi << (a.startsWith("file://") ? QUrl(a).toLocalFile() : QFileInfo(a).absoluteFilePath());
 
+    MainWindow::impostaColori();
     MainWindow w;
     if (p.isSet(pdf))
     {
